@@ -24,6 +24,9 @@ public class World
     public int VoidRow = int.MinValue;                     // всё, что ниже или равно, поглощено пустотой
     public int DoomTurns;                                  // сколько ходов ещё наступает пустота
     public int SpawnedUpTo;                                // до какого ряда уже рождены враги
+    public readonly HashSet<long> Chests = new();          // сундуки с предметами
+    public int FrozenTurns;                                // враги заморожены песочными часами
+    public const int BigStartCol = 3000;                   // на Великой доске E — это её середина
     public readonly Random Rng;
 
     public World(bool big, int seed)
@@ -34,6 +37,16 @@ public class World
     }
 
     public static long Key(int c, int r) => ((long)c << 32) | (uint)r;
+
+    /// Имя столбца. На Великой доске столбец E — середина; левее A идут A', B', C'…
+    public string ColName(int c)
+    {
+        if (!Big) return Names.Column(c);
+        int rel = c - BigStartCol + 5;
+        return rel >= 1 ? Names.Column(rel) : Names.Column(1 - rel) + "'";
+    }
+
+    public string Cell(int c, int r) => ColName(c) + r;
 
     public bool OnBoard(int c, int r) => c >= 1 && c <= Cols && r >= 1 && r <= Rows && r > VoidRow;
     public bool IsPit(int c, int r) => Pits.ContainsKey(Key(c, r));
@@ -165,6 +178,8 @@ public class World
                 if (!Passable(c, r) || At(c, r) != null) continue;
                 if (Rng.NextDouble() < Density(r))
                     Place(new Enemy(RandomType(r), c, r));
+                else if (Math.Abs(c - pc) <= 4 && Rng.NextDouble() < 0.011)
+                    Chests.Add(Key(c, r));
             }
         }
         SpawnedUpTo = Math.Max(SpawnedUpTo, target);
@@ -188,6 +203,7 @@ public class World
         }
 
         Enemy killer = null;
+        if (FrozenTurns > 0) { FrozenTurns--; return null; }
         var order = Enemies.Where(e => !e.Dying)
             .OrderBy(e => Math.Abs(e.C - pc) + Math.Abs(e.R - pr)).ToList();
 
@@ -300,5 +316,6 @@ public class World
     {
         foreach (var k in Pits.Where(p => p.Value <= turn).Select(p => p.Key).ToList()) Pits.Remove(k);
         foreach (var k in Water.Where(p => p.Value <= turn).Select(p => p.Key).ToList()) { Water.Remove(k); WaterAge.Remove(k); }
+        if (Chests.Count > 200) Chests.Clear();
     }
 }

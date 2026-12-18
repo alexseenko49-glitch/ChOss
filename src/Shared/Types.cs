@@ -2,6 +2,69 @@ namespace ChOss;
 
 public enum PieceType { Pawn, Knight, Bishop, Rook, Queen, King }
 
+public enum ItemType { Shield, Jump, Time, Pill }
+
+public static class Items
+{
+    public static string Name(ItemType t) => t switch
+    {
+        ItemType.Shield => "Щит",
+        ItemType.Jump => "Прыжок",
+        ItemType.Time => "Песочные часы",
+        _ => "Таблетка для мозга",
+    };
+
+    public static string Info(ItemType t) => t switch
+    {
+        ItemType.Shield => "отразит один удар врага",
+        ItemType.Jump => "следующий шаг — сразу на 2 клетки, через любое препятствие",
+        ItemType.Time => "враги замирают на 3 хода",
+        _ => "восстанавливает мозг на 40%",
+    };
+
+    public static string Tex(ItemType t) => t switch
+    {
+        ItemType.Shield => "item_shield",
+        ItemType.Jump => "item_jump",
+        ItemType.Time => "item_time",
+        _ => "item_pill",
+    };
+}
+
+/// Лучший результат, хранится на устройстве.
+public static class Record
+{
+    public static int BestRows, BestCaptures;
+    static string PathFile => System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ChOss", "record.txt");
+
+    public static void Load()
+    {
+        try
+        {
+            var p = PathFile;
+            if (!File.Exists(p)) return;
+            var parts = File.ReadAllText(p).Split(';');
+            BestRows = int.Parse(parts[0]); BestCaptures = int.Parse(parts[1]);
+        }
+        catch { }
+    }
+
+    /// true — если это новый рекорд.
+    public static bool Submit(int rows, int captures)
+    {
+        bool better = rows > BestRows;
+        if (better) BestRows = rows;
+        if (captures > BestCaptures) { BestCaptures = captures; better |= rows > 0; }
+        try
+        {
+            Directory.CreateDirectory(System.IO.Path.GetDirectoryName(PathFile));
+            File.WriteAllText(PathFile, BestRows + ";" + BestCaptures);
+        }
+        catch { }
+        return better;
+    }
+}
+
 public static class Names
 {
     public static string Nom(PieceType t) => t switch
@@ -27,6 +90,8 @@ public static class Names
     /// "Вас взяла чёрная ладья" / "Вас взял чёрный конь"
     public static string KilledBy(PieceType t) =>
         (t == PieceType.Pawn || t == PieceType.Rook ? "Вас взяла " : "Вас взял ") + Nom(t);
+
+    public static string Cap(string s) => s.Length == 0 ? s : char.ToUpper(s[0]) + s[1..];
 
     public static int Value(PieceType t) => t switch
     {

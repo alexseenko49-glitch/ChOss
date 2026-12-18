@@ -50,8 +50,28 @@ public partial class GameState
     public float WHeld;
     public bool Quit;
 
+    // органы пешки
+    public float Brain = 100, Air = 100, Heart = 70;
+    public int SkipStreak;
+    public readonly List<PieceType> Stomach = new();
+    public float MouthT = 99, BrainHitT = 99;
+    public bool BrainDead;
+    public float BrainDeadT;
+
+    // инвентарь
+    public readonly ItemType?[] Inv = new ItemType?[4];
+    public bool ShieldOn, JumpReady;
+    public float PickT = 99; public ItemType PickItem;
+    public bool NewRecord;
+
+    // главное меню
+    public int MenuSel;
+    public bool HowTo;
+    public float MenuT;
+
     public GameState()
     {
+        Record.Load();
         var env = Environment.GetEnvironmentVariable("CHOSS_WHEEL_SECONDS");
         if (env != null && float.TryParse(env, System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var s) && s > 1) WheelPeriod = s;
@@ -73,6 +93,9 @@ public partial class GameState
         CamX = PC; CamY = PR;
         Turn = 0; Captures = 0; SwimPending = false;
         PDying = false; PDieT = 0; DeadT = 0; LandT = 99; FadeIn = 1;
+        Brain = 100; Air = 100; Heart = 70; SkipStreak = 0; Stomach.Clear(); BrainDead = false; BrainDeadT = 0;
+        for (int i = 0; i < 4; i++) Inv[i] = null;
+        ShieldOn = false; JumpReady = false; NewRecord = false;
         WheelTimer = WheelPeriod; WPhase = WheelPhase.Idle; LastWheel = ""; WheelResult = -1;
         Scr = Screen.Play;
         Say("Вы — белая пешка на клетке E2. Выберитесь за край доски!", null, 5);
@@ -81,7 +104,7 @@ public partial class GameState
     void EnterBigBoard()
     {
         W = new World(true, Environment.TickCount ^ 0x5A5A);
-        PC = 5; PR = 9;
+        PC = World.BigStartCol; PR = 9;
         PMo = new Motion { FromX = PC, ToX = PC, FromY = PR, ToY = PR, T = 1 };
         CamX = PC; CamY = PR;
         SwimPending = false;
@@ -90,7 +113,8 @@ public partial class GameState
         LandT = 0; FadeIn = 1;
         WheelTimer = WheelPeriod;
         Scr = Screen.Play;
-        Say("Великая доска 6000 × 6000. Доберитесь до последнего ряда!", null, 5);
+        W.Chests.Add(World.Key(PC, PR + 3));   // первый сундук — сразу впереди, чтобы познакомиться с предметами
+        Say("Великая доска 6000 × 6000. Доберитесь до последнего ряда! Впереди сундук.", null, 5);
     }
 
     // -------------------------------------------------------------- ход игрока
@@ -109,7 +133,72 @@ public partial class GameState
         bool w = Pressed(Act.Forward) || (WHeld > 0.35f && Input.Down(Act.Forward));
         if (w) ActForward();
         else if (Pressed(Act.Attack)) ActAttack();
-        else if (Pressed(Act.Skip)) { Say("Вы пропускаете ход."); EndPlayerTurn(0.05f); }
+        else if (Pressed(Act.Skip)) ActSkip();
+        else if (Pressed(Act.Item1)) UseItem(0);
+        else if (Pressed(Act.Item2)) UseItem(1);
+        else if (Pressed(Act.Item3)) UseItem(2);
+        else if (Pressed(Act.Item4)) UseItem(3);
+    }
+
+    // -------------------------------------------------------------- мозг и пропуски
+    void ActSkip()
+    {
+        SkipStreak++;
+        float dmg = 5 + 5 * (SkipStreak - 1);
+        Brain = MathF.Max(0, Brain - dmg);
+        BrainHitT = 0;
+        if (Brain <= 0)
+        {
+            BrainDead = true; BrainDeadT = 0; PDying = true; PDieDelay = 99; PDieT = 0;
+            DeathReason = "Мозг пешки сломался от бесконечного ожидания. Пешка застыла на клетке " + W.Cell(PC, PR) + ".";
+            return;
+        }
+        if (SkipStreak >= 3) Say($"Мозг трещит от ожидания: −{dmg:0}%. Сделайте ход!", new Color(255, 150, 160, 255));
+        else Say("Вы пропускаете ход. Мозгу это не нравится.");
+        EndPlayerTurn(0.05f);
+    }
+
+    void Acted(bool ate)
+    {
+        SkipStreak = 0;
+        Brain = MathF.Min(100, Brain + (ate ? 12 : 3));
+    }
+
+    // -------------------------------------------------------------- предметы
+    void UseItem(int slot)
+    {
+        if (Inv[slot] is not ItemType it) { Say("Ячейка пуста. Предметы лежат в сундуках на Великой доске."); return; }
+        switch (it)
+        {
+            case ItemType.Shield:
+                if (ShieldOn) { Say("Щит уже поднят."); return; }
+                ShieldOn = true; Say("Щит поднят: он отразит следующий удар.", new Color(150, 210, 255, 255));
+                break;
+            case ItemType.Jump:
+                if (JumpReady) { Say("Прыжок уже готов."); return; }
+                JumpReady = true; Say("Следующий шаг вперёд — прыжок на 2 клетки.", new Color(150, 240, 180, 255));
+                break;
+            case ItemType.Time:
+                W.FrozenTurns = 3; Say("Время застыло: враги не двигаются 3 хода.", new Color(210, 170, 255, 255));
+                break;
+            case ItemType.Pill:
+                Brain = MathF.Min(100, Brain + 40); BrainHitT = 99; Say("Мозгу полегчало: +40%.", new Color(255, 170, 200, 255));
+                break;
+        }
+        Inv[slot] = null;
+    }
+
+    void PickChest()
+    {
+        long k = World.Key(PC, PR);
+        if (!W.Chests.Contains(k)) return;
+        int slot = Array.FindIndex(Inv, x => x == null);
+        if (slot < 0) { Say("Здесь сундук, но инвентарь полон. Используйте предмет (клавиши 1–4)."); return; }
+        W.Chests.Remove(k);
+        var it = (ItemType)W.Rng.Next(4);
+        Inv[slot] = it;
+        PickItem = it; PickT = 0;
+        Say($"Сундук! Вы нашли: {Items.Name(it)} — {Items.Info(it)}. Ячейка {slot + 1}.", new Color(170, 225, 255, 255), 5);
     }
 
     void WarnAim()
@@ -132,10 +221,26 @@ public partial class GameState
         }
         if (W.IsWater(PC, PR) && !SwimPending)
         {
-            SwimPending = true;
+            SwimPending = true; SkipStreak = 0;
             Say("Вы плывёте… В воде шаг занимает два хода.", new Color(170, 210, 255, 255));
             EndPlayerTurn(0.05f);
             return;
+        }
+        if (JumpReady && W.Big)
+        {
+            int jr = PR + 2;
+            if (W.Passable(PC, jr) && W.At(PC, jr) == null && jr <= W.Rows)
+            {
+                JumpReady = false;
+                W.MarkAmbush(PC, jr, PC, PR);
+                PMo.Start(PC, PR, PC, jr, 0.5f, 0, true);
+                PR = jr; SwimPending = false; Acted(false);
+                PickChest();
+                if (PR >= W.Rows) { Turn++; Win(); return; }
+                EndPlayerTurn(0.4f);
+                return;
+            }
+            Say("Прыгать некуда: клетка через одну занята или это провал. Прыжок подождёт.");
         }
         if (!W.OnBoard(PC, nr)) { Say("Дальше пути нет."); return; }
         if (W.IsPit(PC, nr)) { Say("Впереди провал! Подождите, пока его засыплет, или обойдите взятием.", new Color(255, 190, 150, 255)); return; }
@@ -147,7 +252,8 @@ public partial class GameState
         }
         W.MarkAmbush(PC, nr, PC, PR);
         PMo.Start(PC, PR, PC, nr, 0.34f);
-        PR = nr; SwimPending = false;
+        PR = nr; SwimPending = false; Acted(false);
+        PickChest();
         if (W.Big && PR >= W.Rows) { Turn++; Win(); return; }
         EndPlayerTurn(0.24f);
     }
@@ -176,8 +282,9 @@ public partial class GameState
         W.MarkAmbush(t.C, t.R, PC, PR);
         PMo.Start(PC, PR, t.C, t.R, 0.34f);
         PC = t.C; PR = t.R; SwimPending = false;
-        Captures++;
-        Say($"Вы взяли {Names.Acc(t.Type)}!", new Color(255, 226, 140, 255));
+        Captures++; Stomach.Add(t.Type); MouthT = 0; Acted(true);
+        Say($"Вы съели {Names.Acc(t.Type)}! Мозгу это нравится.", new Color(255, 226, 140, 255));
+        PickChest();
         if (W.Big && PR >= W.Rows) { Turn++; Win(); return; }
         EndPlayerTurn(0.26f);
     }
@@ -186,6 +293,17 @@ public partial class GameState
     {
         Turn++;
         if (!W.Big) return;
+        // лёгкие: в воде воздух кончается, и тогда страдает мозг
+        if (W.IsWater(PC, PR))
+        {
+            Air = MathF.Max(0, Air - 25);
+            if (Air <= 0)
+            {
+                Brain = MathF.Max(1, Brain - 15); BrainHitT = 0;
+                Say("Воздух кончился! Мозг задыхается — выбирайтесь из воды.", new Color(140, 190, 255, 255));
+            }
+        }
+        else Air = MathF.Min(100, Air + 34);
         W.Expire(Turn);
         if (W.DoomTurns > 0)
         {
@@ -200,15 +318,22 @@ public partial class GameState
             e.Mo.Start(fc, fr, e.C, e.R, 0.26f + 0.07f * dist, delay, e.Type == PieceType.Knight);
         });
         // враги, провалившиеся в пустоту
+        if (killer != null && ShieldOn)
+        {
+            ShieldOn = false;
+            killer.Dying = true; killer.Fell = false; killer.DieT = -(killer.Mo.Delay + killer.Mo.Duration);
+            Say($"Щит отразил удар! {Names.Cap(Names.Nom(killer.Type))} {(killer.Type is PieceType.Pawn or PieceType.Rook ? "разбилась" : "разбился")} о него.", new Color(150, 210, 255, 255), 4);
+            killer = null;
+        }
         if (killer != null)
         {
-            Die(Names.KilledBy(killer.Type) + " на клетке " + Names.Cell(PC, PR) + ".", killer.Mo.Delay + killer.Mo.Duration);
+            Die(Names.KilledBy(killer.Type) + " на клетке " + W.Cell(PC, PR) + ".", killer.Mo.Delay + killer.Mo.Duration);
             return;
         }
         WarnAim();
         if (W.VoidRow >= PR)
         {
-            Die("Вас поглотила пустота конца света на клетке " + Names.Cell(PC, PR) + ".", 0.3f);
+            Die("Вас поглотила пустота конца света на клетке " + W.Cell(PC, PR) + ".", 0.3f);
         }
     }
 
@@ -227,6 +352,13 @@ public partial class GameState
     void Win()
     {
         Scr = Screen.Won; DeadT = 0;
+        NewRecord = Record.Submit(PR - 9, Captures);
+    }
+
+    void Finish()
+    {
+        Scr = Screen.Dead; DeadT = 0;
+        NewRecord = Record.Submit(W.Big ? PR - 9 : 0, Captures);
     }
 
     // -------------------------------------------------------------- Колесо Конца
@@ -346,6 +478,40 @@ public partial class GameState
         }
     }
 
+    // -------------------------------------------------------------- главное меню
+    public readonly Dictionary<int, Rect> MenuRects = new();
+    public Rect HowToBack;
+
+    public string[] MenuItems => Input.Touch ? new[] { "ИГРАТЬ", "КАК ИГРАТЬ" } : new[] { "ИГРАТЬ", "КАК ИГРАТЬ", "ВЫХОД" };
+
+    void UpdateMenu(float dt)
+    {
+        MenuT += dt;
+        if (HowTo)
+        {
+            if (Pressed(Act.Back) || Pressed(Act.Confirm) || Input.ClickIn(HowToBack)) HowTo = false;
+            return;
+        }
+        var items = MenuItems;
+        if (Pressed(Act.Up)) MenuSel = (MenuSel + items.Length - 1) % items.Length;
+        if (Pressed(Act.Down)) MenuSel = (MenuSel + 1) % items.Length;
+        int chosen = -1;
+        foreach (var (i, r) in MenuRects)
+        {
+            if (i >= items.Length) continue;
+            if (Input.HoverIn(r) && !Input.Touch) MenuSel = i;
+            if (Input.ClickIn(r)) chosen = i;
+        }
+        if (Pressed(Act.Confirm)) chosen = MenuSel;
+        if (Pressed(Act.Back) && !Input.Touch) chosen = 2;
+        switch (chosen)
+        {
+            case 0: NewGame(); break;
+            case 1: HowTo = true; break;
+            case 2: Platform.Quit?.Invoke(); break;
+        }
+    }
+
     // -------------------------------------------------------------- кадр
     public void Update(float dt)
     {
@@ -359,25 +525,24 @@ public partial class GameState
         switch (Scr)
         {
             case Screen.Menu:
-                if (Pressed(Act.Confirm)) NewGame();
-                else if (Pressed(Act.Back)) Platform.Quit?.Invoke();
+                UpdateMenu(dt);
                 break;
             case Screen.Play:
-                if (Pressed(Act.Back) && WPhase == WheelPhase.Idle) { Scr = Screen.Menu; break; }
+                if (Pressed(Act.Back) && WPhase == WheelPhase.Idle) { Scr = Screen.Menu; MenuSel = 0; HowTo = false; break; }
                 UpdateWheel(dt);
                 if (!PDying) HandleInput(dt);
                 break;
             case Screen.Falling:
                 FallT += dt;
-                if (FallT > 3.2f && (Pressed(Act.Confirm) || Pressed(Act.Forward)))
+                if (FallT > 3.2f && (Pressed(Act.Confirm) || Pressed(Act.Forward) || Input.Tapped))
                     FallT = MathF.Max(FallT, 7.4f);
                 if (FallT >= 7.6f) EnterBigBoard();
                 break;
             case Screen.Dead:
             case Screen.Won:
                 DeadT += dt;
-                if (DeadT > 0.8f && Pressed(Act.Confirm)) NewGame();
-                else if (Pressed(Act.Back)) Scr = Screen.Menu;
+                if (DeadT > 0.8f && (Pressed(Act.Confirm) || Input.Tapped)) NewGame();
+                else if (Pressed(Act.Back)) { Scr = Screen.Menu; MenuSel = 0; }
                 break;
         }
 
@@ -396,8 +561,20 @@ public partial class GameState
         if (PDying)
         {
             PDieT += dt;
-            if (PDieT > PDieDelay + 1.3f && Scr == Screen.Play) { Scr = Screen.Dead; DeadT = 0; }
+            if (BrainDead) { BrainDeadT += dt; if (BrainDeadT > 3.2f && Scr == Screen.Play) Finish(); }
+            else if (PDieT > PDieDelay + 1.3f && Scr == Screen.Play) Finish();
         }
+        MouthT += dt; BrainHitT += dt; PickT += dt;
+        // сердце: чем ближе опасность, тем чаще пульс
+        float target = 68;
+        if (W.Big && Scr == Screen.Play)
+        {
+            if (W.Aiming(PC, PR).Any()) target = 150;
+            else if (W.Threats(PC, PR).Contains(World.Key(PC, PR + 1))) target = 105;
+            else if (W.Enemies.Any(e => !e.Dying && Math.Abs(e.C - PC) <= 2 && e.R - PR is >= -1 and <= 3)) target = 88;
+        }
+        if (BrainDead) target = 30;
+        Heart += (target - Heart) * (1 - MathF.Exp(-dt * 1.5f));
 
         // камера
         float tx = PMo.X, ty = PMo.Y;

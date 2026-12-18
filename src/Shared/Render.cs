@@ -11,9 +11,10 @@ public partial class GameState
     int rtW, rtH;
     float sw, sh, cs, baseY;
 
-    static readonly Color FogCol = new(96, 102, 116, 255);
-    static readonly Color Gold = new(240, 206, 128, 255);
-    static readonly Color Cream = new(242, 232, 210, 255);
+    static readonly Color FogCol = new(84, 100, 128, 255);
+    static readonly Color Gold = new(130, 205, 255, 255);     // главный акцент интерфейса (голубой)
+    static readonly Color Cream = new(236, 243, 252, 255);
+    static readonly Color Warm = new(255, 196, 120, 255);
 
     float SX(float c) => sw / 2 + (c - CamX) * cs;
     float SY(float r) => baseY - (r - CamY) * cs;
@@ -46,11 +47,22 @@ public partial class GameState
         return lines;
     }
 
-    static void Panel(Rect r, float alpha = 1f)
+    /// Стеклянная панель: тёмная полупрозрачная подложка, светлая кромка, блик сверху.
+    static void Panel(Rect r, float alpha = 1f, Color? edge = null)
     {
-        var tex = Assets.T("panel");
-        var np = new NPatchInfo { Source = new Rect(0, 0, 96, 96), Left = 24, Top = 24, Right = 24, Bottom = 24 };
-        Gx.DrawTextureNPatch(tex, np, r, Vector2.Zero, 0, A(Color.White, alpha));
+        Gx.DrawRectangleRounded(new Rect(r.X + 3, r.Y + 5, r.Width, r.Height), 0.18f, 8, new Color(0, 0, 0, (int)(90 * alpha)));
+        Gx.DrawRectangleRounded(r, 0.18f, 8, new Color(12, 18, 32, (int)(212 * alpha)));
+        float rad = MathF.Min(r.Width, r.Height) * 0.09f;
+        Gx.DrawRectangleGradientV((int)(r.X + rad), (int)(r.Y + 2), (int)(r.Width - 2 * rad), (int)MathF.Min(r.Height * 0.45f, 60), new Color(130, 190, 255, (int)(26 * alpha)), new Color(130, 190, 255, 0));
+        Gx.DrawRectangleRoundedLines(r, 0.18f, 8, A(edge ?? new Color(130, 200, 255, 110), alpha));
+    }
+
+    /// Маленькая полоска-индикатор (мозг, воздух, путь).
+    static void Bar(float x, float y, float w, float h, float v, Color col, float alpha = 1)
+    {
+        Gx.DrawRectangleRounded(new Rect(x, y, w, h), 1f, 6, new Color(255, 255, 255, (int)(28 * alpha)));
+        v = Math.Clamp(v, 0, 1);
+        if (v > 0.01f) Gx.DrawRectangleRounded(new Rect(x, y, MathF.Max(h, w * v), h), 1f, 6, A(col, alpha));
     }
 
     static void Tex(Texture2D t, float x, float y, float w, float h, Color tint, float rot = 0, float ox = 0.5f, float oy = 0.5f)
@@ -182,6 +194,19 @@ public partial class GameState
     void DrawWorld()
     {
         DrawAbyss();
+        if (!W.Big)
+        {
+            // малая доска лежит на столе; Бездонная пропасть — только за восьмой горизонталью
+            float edge = SY(8.5f) - cs * 0.26f;
+            float top = MathF.Max(0, edge);
+            if (top < sh)
+            {
+                var t = Assets.T("table");
+                float ox = CamX * cs, oy = -CamY * cs;
+                Gx.DrawTexturePro(t, new Rect(ox, oy + top, sw, sh - top), new Rect(0, top, sw, sh - top), Vector2.Zero, 0, Color.White);
+                if (edge > 0) Gx.DrawRectangleGradientV(0, (int)top, (int)sw, (int)(cs * 0.5f), new Color(0, 0, 0, 160), new Color(0, 0, 0, 0));
+            }
+        }
         int cMin = (int)MathF.Floor(CamX - sw / (2 * cs)) - 1, cMax = (int)MathF.Ceiling(CamX + sw / (2 * cs)) + 1;
         int rMin = (int)MathF.Floor(CamY - 3), rMax = (int)MathF.Ceiling(CamY + 4);
 
@@ -204,6 +229,11 @@ public partial class GameState
                     float wAlpha = Math.Clamp(age / 0.6f, 0, 1) * Math.Clamp((wend - Turn) / 3f, 0.25f, 1);
                     int frame = (int)(Time * 6 + (c * 3 + r * 5)) % 8;
                     Gx.DrawTexturePro(Assets.T("water_" + frame), new Rect(0, 0, 128, 128), new Rect(x, y, cs + 0.5f, cs + 0.5f), Vector2.Zero, 0, A(Color.White, a * wAlpha));
+                }
+                if (W.Chests.Contains(k))
+                {
+                    float p = 1 + MathF.Sin(Time * 3 + c) * 0.04f;
+                    Gx.DrawTexturePro(Assets.T("chest"), new Rect(0, 0, 128, 128), new Rect(SX(c), SY(r), cs * 0.9f * p, cs * 0.9f * p), new Vector2(cs * 0.45f * p, cs * 0.45f * p), 0, A(Color.White, a));
                 }
                 if (W.Pits.TryGetValue(k, out int pend))
                 {
@@ -266,10 +296,10 @@ public partial class GameState
             // подписи A–H и 1–8 на рамке малой доски
             for (int c = 1; c <= 8; c++)
                 if (CellAlpha(1) > 0)
-                    Text(Assets.Serif, Names.Column(c), SX(c), SY(1) + cs / 2 + th * 0.05f, th * 0.95f, A(Gold, CellAlpha(1)), 1, false);
+                    Text(Assets.Head, W.ColName(c), SX(c), SY(1) + cs / 2 + th * 0.05f, th * 0.95f, A(Gold, CellAlpha(1)), 1, false);
             for (int r = Math.Max(1, rMin); r <= Math.Min(8, rMax); r++)
                 if (CellAlpha(r) > 0)
-                    Text(Assets.Serif, r.ToString(), SX(1) - cs / 2 - th / 2, SY(r) - th * 0.48f, th * 0.95f, A(Gold, CellAlpha(r)), 1, false);
+                    Text(Assets.Head, r.ToString(), SX(1) - cs / 2 - th / 2, SY(r) - th * 0.48f, th * 0.95f, A(Gold, CellAlpha(r)), 1, false);
         }
     }
 
@@ -371,9 +401,29 @@ public partial class GameState
             var en = e;
             list.Add(new Drawable { Y = ey, Draw = () => DrawEnemy(en) });
         }
+        if (!W.Big)
+        {
+            // белые союзники на своих местах: ладьи, кони, слоны, ферзь, король и пешки
+            string[] back = { "rook", "knight", "bishop", "queen", "king", "bishop", "knight", "rook" };
+            for (int c = 1; c <= 8; c++)
+            {
+                int cc = c;
+                list.Add(new Drawable { Y = 1, Draw = () => DrawAlly(back[cc - 1], cc, 1) });
+                if (c != 5) list.Add(new Drawable { Y = 2, Draw = () => DrawAlly("pawn", cc, 2) });
+            }
+        }
         if (!(Scr == Screen.Falling && FallT > 2.2f))
             list.Add(new Drawable { Y = PMo.Y - 0.01f, Draw = DrawPlayer });
         foreach (var d in list.OrderByDescending(d => d.Y)) d.Draw();
+    }
+
+    static readonly Motion Still = new() { T = 1 };
+
+    void DrawAlly(string type, int c, int r)
+    {
+        float a = CellAlpha(r);
+        if (a <= 0) return;
+        DrawPiece(Assets.T("piece_white_" + type), c, r, Still, a, 1, 0, 0, c * 0.37f + r, false);
     }
 
     void DrawEnemy(Enemy e)
@@ -429,68 +479,42 @@ public partial class GameState
             rot = t * 300; alpha = 1 - t * 0.8f;
         }
         bool swim = W.IsWater(PC, PR) && PMo.Done;
-        DrawPiece(tex, x, y, PMo, alpha, scale, rot, lift, 0.5f, false, swim, LandT < 0.85f ? LandT : -1);
+        DrawPiece(tex, x, y, PMo, alpha, scale, rot, lift, 0.5f, PMo.Jump, swim, LandT < 0.85f ? LandT : -1);
+        if (ShieldOn && !PDying)
+        {
+            float p = 0.85f + 0.15f * MathF.Sin(Time * 4);
+            Gx.DrawEllipseLines((int)SX(x), (int)(SY(y) - cs * 0.25f), cs * 0.48f * p, cs * 0.62f * p, new Color(120, 200, 255, 200));
+            Gx.DrawEllipseLines((int)SX(x), (int)(SY(y) - cs * 0.25f), cs * 0.46f * p, cs * 0.60f * p, new Color(120, 200, 255, 90));
+        }
     }
 
-    /// Фигура на ножках: тень, сапожки (анимация шага), корпус с покачиванием.
+    /// Фигура: тень и корпус. Ходит плавно, без ног и подпрыгиваний; конь (и прыжок пешки) — дугой.
     void DrawPiece(Texture2D body, float cx, float cy, Motion mo, float alpha, float scale, float rot, float lift, float seed,
                    bool jump, bool swim = false, float landT = -1)
     {
         if (alpha <= 0.01f) return;
         float s = cs / 128f * 1.02f * scale;
         float gx = SX(cx), gy = SY(cy) + cs * 0.30f;
-        float phase = 0, bob = 0, tilt = 0, liftL = 0, liftR = 0, jumpY = 0, squash = 1;
-        if (mo.Active)
-        {
-            if (jump)
-            {
-                jumpY = MathF.Sin(mo.T * MathF.PI) * cs * 0.75f;
-                liftL = liftR = 7 * s;
-                squash = 1 + MathF.Sin(mo.T * MathF.PI) * 0.06f;
-            }
-            else
-            {
-                phase = mo.T * mo.Steps * MathF.PI;
-                float sp = MathF.Sin(phase);
-                liftL = MathF.Max(0, sp) * 11 * s;
-                liftR = MathF.Max(0, -sp) * 11 * s;
-                bob = MathF.Abs(sp) * 6 * s;
-                tilt = sp * 5f;
-                squash = 1 + MathF.Abs(MathF.Cos(phase)) * 0.025f;
-            }
-        }
-        else
-        {
-            squash = 1 + MathF.Sin(Time * 2.3f + seed * 7) * 0.012f;
-        }
+        float jumpY = 0, squash = 1, bob = 0, tilt = 0;
+        if (mo.Active && jump) jumpY = MathF.Sin(mo.T * MathF.PI) * cs * 0.75f;
         if (landT >= 0 && landT < 0.85f && landT > 0.55f)
         {
             float t = (landT - 0.55f) / 0.3f;
-            squash = 1 - MathF.Sin(t * MathF.PI) * 0.14f;
+            squash = 1 - MathF.Sin(t * MathF.PI) * 0.12f;
         }
-        if (swim) { bob = (MathF.Sin(Time * 3) + 1) * 3 * s; tilt = MathF.Sin(Time * 2.1f) * 4; }
+        if (swim) { bob = (MathF.Sin(Time * 2.2f) + 1) * 2 * s; tilt = MathF.Sin(Time * 1.7f) * 2.5f; }
 
         var white = A(Color.White, alpha);
-        // тень
-        float sh0 = 1 - Math.Clamp((jumpY + lift) / (cs * 2), 0, 0.7f);
-        Tex(Assets.T("shadow"), gx, gy, cs * 0.86f * sh0 * scale, cs * 0.3f * sh0 * scale, A(Color.White, alpha * 0.9f));
-
         float lifted = jumpY + lift;
-        // сапожки
-        if (!swim)
-        {
-            float fw = 36 * s, fh = 22 * s;
-            Tex(Assets.T("foot_left"), gx - 15 * s, gy - liftL - lifted, fw, fh, white, -tilt * 0.5f, 0.5f, 1f);
-            Tex(Assets.T("foot_right"), gx + 15 * s, gy - liftR - lifted, fw, fh, white, -tilt * 0.5f, 0.5f, 1f);
-        }
-        // корпус: точка опоры (64,165) в текстуре 128×192
+        float sh0 = 1 - Math.Clamp(lifted / (cs * 2), 0, 0.7f);
+        Tex(Assets.T("shadow"), gx, gy, cs * 0.86f * sh0 * scale, cs * 0.3f * sh0 * scale, A(Color.White, alpha * 0.8f));
+
         float bw = 128 * s, bh = 192 * s * squash;
-        float by = gy - (swim ? 2 * s : 13 * s) - bob - lifted;
+        float by = gy - (swim ? -6 * s : 2 * s) - bob - lifted;
         Gx.DrawTexturePro(body, new Rect(0, 0, body.Width, body.Height), new Rect(gx, by, bw * (2 - squash), bh),
             new Vector2(bw * (2 - squash) * 0.5f, bh * (165f / 192f)), tilt + rot, white);
         if (swim)
         {
-            // круги на воде
             float r = (Time * 0.8f) % 1;
             Gx.DrawEllipseLines((int)gx, (int)(gy - 4 * s), cs * (0.3f + r * 0.25f), cs * (0.1f + r * 0.08f), new Color(220, 240, 255, (int)(160 * (1 - r) * alpha)));
         }

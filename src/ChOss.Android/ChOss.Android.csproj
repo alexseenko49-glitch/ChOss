@@ -10,8 +10,8 @@
     <AssemblyName>ChOss</AssemblyName>
     <ApplicationId>com.choss.game</ApplicationId>
     <ApplicationTitle>ChOss</ApplicationTitle>
-    <ApplicationVersion>1</ApplicationVersion>
-    <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
+    <ApplicationVersion>2</ApplicationVersion>
+    <ApplicationDisplayVersion>0.2</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <RuntimeIdentifiers>android-arm64;android-arm</RuntimeIdentifiers>
     <InvariantGlobalization>true</InvariantGlobalization>

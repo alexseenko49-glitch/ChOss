@@ -15,8 +15,8 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else "out"
 FONTS = sys.argv[2] if len(sys.argv) > 2 else "."
 os.makedirs(OUT, exist_ok=True)
 
-SERIF_BOLD = os.path.join(FONTS, "LiberationSerif-Bold.ttf")
-SANS_BOLD = os.path.join(FONTS, "LiberationSans-Bold.ttf")
+SERIF_BOLD = os.path.join(FONTS, "RussoOne-Regular.ttf")   # заголовки
+SANS_BOLD = os.path.join(FONTS, "Rubik-Bold.ttf")
 
 
 def save(img, name):
@@ -98,19 +98,48 @@ def wood_tile(size, base, dark, seed, angle):
     return to_img(col)
 
 
+def smooth_tile(size, base, seed):
+    """Гладкая лакированная клетка: лёгкий шум, мягкий блик, фаска. Без волнистых линий."""
+    y, x = np.mgrid[0:size, 0:size].astype(np.float32)
+    n = fft_noise(size, size, 2.6, seed) - 0.5
+    col = np.array(base, np.float32)[None, None, :] * (1 + n[..., None] * 0.05)
+    # мягкий диагональный блик лака
+    gloss = np.exp(-(((x - y) / size + 0.25) ** 2) / 0.12) * 14
+    col += gloss[..., None]
+    # общий объём: верх-лево светлее
+    col *= (1.03 - 0.06 * (x + y) / (2 * size))[..., None]
+    e = np.minimum(np.minimum(x, y), np.minimum(size - 1 - x, size - 1 - y))
+    bevel = np.clip(1 - e / 3.5, 0, 1)
+    edge_light = np.where((x < size - 1 - y), 1.0, -1.0)
+    col += (bevel * edge_light * 20)[..., None]
+    return to_img(col)
+
+
 def make_tiles():
     S = 128
     for i in range(4):
-        save(wood_tile(S, (236, 210, 168), (196, 158, 108), 100 + i, 90 + (i - 1.5) * 6), f"tile_light_{i}.png")
-        save(wood_tile(S, (118, 74, 44), (64, 36, 20), 200 + i, (i - 1.5) * 6), f"tile_dark_{i}.png")
+        save(smooth_tile(S, (244, 246, 250), 100 + i), f"tile_light_{i}.png")
+        save(smooth_tile(S, (150, 200, 238), 200 + i), f"tile_dark_{i}.png")
+
+
+def make_table():
+    """Стол вокруг малой доски: гладкая матовая серо-голубая столешница (бесшовная)."""
+    S = 256
+    n = fft_noise(S, S, 2.8, 302)
+    col = np.zeros((S, S, 3), np.float32) + np.array([92, 110, 138], np.float32)[None, None]
+    col *= (0.94 + 0.12 * n)[..., None]
+    save(to_img(col), "table.png")
 
 
 def make_frame():
     """Рамка доски: тёмное дерево с латунной инкрустацией (тайл 128x32)."""
     W, H = 128, 32
-    t = np.asarray(wood_tile(W, (78, 44, 26), (40, 20, 10), 77, 0)).astype(np.float32)[:H, :, :]
     y = np.mgrid[0:H, 0:W][0].astype(np.float32)
-    brass = np.array([196, 160, 80], np.float32)
+    n = fft_noise(H, W, 1.4, 77)
+    t = np.zeros((H, W, 3), np.float32) + np.array([46, 58, 78], np.float32)[None, None]
+    t *= (0.9 + 0.2 * n)[..., None]
+    t += (np.exp(-((y - 6) ** 2) / 8.0) * 40)[..., None]
+    brass = np.array([140, 205, 255], np.float32)
     band = np.exp(-((y - 22) ** 2) / 2.0)
     t = t * (1 - band[..., None]) + brass[None, None, :] * (0.75 + 0.35 * np.exp(-((y - 21.3) ** 2) / 0.6))[..., None] * band[..., None]
     shade = 1.0 + (6 - y) / 40.0
@@ -402,8 +431,6 @@ def make_pieces():
     }
     for mat in ("white", "black"):
         for name, fn in builders.items():
-            if mat == "white" and name != "pawn":
-                continue
             col, a = fn(mat)
             finish(col, a, f"piece_{mat}_{name}.png")
 
@@ -589,23 +616,23 @@ def make_signs():
     # логотип
     W, H = 900, 300
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    big = font(SERIF_BOLD, 190)
+    big = font(SERIF_BOLD, 170)
     d = ImageDraw.Draw(img)
     for r, a in ((10, 60), (6, 110), (3, 170)):
         glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        ImageDraw.Draw(glow).text((W / 2, 130), "ChOss", font=big, fill=(240, 190, 90, a), anchor="mm")
+        ImageDraw.Draw(glow).text((W / 2, 130), "ChOss", font=big, fill=(110, 190, 255, a), anchor="mm")
         img = Image.alpha_composite(img, glow.filter(ImageFilter.GaussianBlur(r)))
     tx = Image.new("L", (W, H), 0)
     ImageDraw.Draw(tx).text((W / 2, 130), "ChOss", font=big, fill=255, anchor="mm")
     y = np.mgrid[0:H, 0:W][0].astype(np.float32)
     grad = np.zeros((H, W, 3), np.float32)
     t = np.clip((y - 40) / 180, 0, 1)
-    grad[..., 0] = 255 - 60 * t
-    grad[..., 1] = 236 - 120 * t
-    grad[..., 2] = 170 - 130 * t
+    grad[..., 0] = 255 - 135 * t
+    grad[..., 1] = 255 - 70 * t
+    grad[..., 2] = 255 - 10 * t
     txt = to_img(grad, np.asarray(tx).astype(np.float32) / 255)
     img = Image.alpha_composite(img, txt)
-    engraved_text(img, (W / 2, 252), "шахматы, в которых вы — пешка", font(SERIF_BOLD, 40), (236, 222, 196, 255), depth=1)
+    engraved_text(img, (W / 2, 252), "шахматы, в которых вы — пешка", font(SANS_BOLD, 38), (210, 230, 250, 255), depth=1)
     save(img, "logo.png")
 
 
@@ -641,14 +668,14 @@ def make_slot():
 
 
 WHEEL_SEGMENTS = [
-    ("НИЧЕГО", (214, 198, 160), (60, 40, 20)),
-    ("ЗЕМЛЕТРЯСЕНИЕ", (150, 92, 46), (255, 232, 190)),
-    ("ЗАТОПЛЕНИЕ", (44, 96, 160), (230, 244, 255)),
-    ("НИЧЕГО", (214, 198, 160), (60, 40, 20)),
-    ("ЗЕМЛЕТРЯСЕНИЕ", (150, 92, 46), (255, 232, 190)),
-    ("ЗАТОПЛЕНИЕ", (44, 96, 160), (230, 244, 255)),
-    ("НИЧЕГО", (214, 198, 160), (60, 40, 20)),
-    ("КОНЕЦ СВЕТА", (110, 14, 20), (255, 210, 120)),
+    ("НИЧЕГО", (64, 76, 100), (225, 235, 250)),
+    ("ЗЕМЛЕТРЯСЕНИЕ", (214, 132, 52), (255, 245, 230)),
+    ("ЗАТОПЛЕНИЕ", (46, 128, 222), (240, 250, 255)),
+    ("НИЧЕГО", (64, 76, 100), (225, 235, 250)),
+    ("ЗЕМЛЕТРЯСЕНИЕ", (214, 132, 52), (255, 245, 230)),
+    ("ЗАТОПЛЕНИЕ", (46, 128, 222), (240, 250, 255)),
+    ("НИЧЕГО", (64, 76, 100), (225, 235, 250)),
+    ("КОНЕЦ СВЕТА", (186, 28, 52), (255, 230, 200)),
 ]
 
 
@@ -660,9 +687,9 @@ def make_wheel():
     n = len(WHEEL_SEGMENTS)
     R = 470
     # обод
-    d.ellipse([C - 506, C - 506, C + 506, C + 506], fill=(70, 42, 22, 255))
-    d.ellipse([C - 492, C - 492, C + 492, C + 492], fill=(196, 156, 78, 255))
-    d.ellipse([C - 480, C - 480, C + 480, C + 480], fill=(52, 30, 16, 255))
+    d.ellipse([C - 506, C - 506, C + 506, C + 506], fill=(16, 22, 36, 255))
+    d.ellipse([C - 492, C - 492, C + 492, C + 492], fill=(120, 200, 255, 255))
+    d.ellipse([C - 480, C - 480, C + 480, C + 480], fill=(20, 28, 44, 255))
     for i, (label, col, tcol) in enumerate(WHEEL_SEGMENTS):
         a0 = -90 - 180 / n + i * 360 / n   # сегмент 0 сверху
         d.pieslice([C - R, C - R, C + R, C + R], a0, a0 + 360 / n, fill=col + (255,))
@@ -678,7 +705,7 @@ def make_wheel():
     d = ImageDraw.Draw(img)
     for i in range(n):
         ang = math.radians(-90 - 180 / n + i * 360 / n)
-        d.line([(C, C), (C + math.cos(ang) * R, C + math.sin(ang) * R)], fill=(196, 156, 78, 255), width=7)
+        d.line([(C, C), (C + math.cos(ang) * R, C + math.sin(ang) * R)], fill=(18, 24, 38, 255), width=8)
     # надписи: поперёк радиуса, верх букв к ободу (у указателя читаются прямо)
     for i, (label, col, tcol) in enumerate(WHEEL_SEGMENTS):
         lines = {"ЗЕМЛЕТРЯСЕНИЕ": ["ЗЕМЛЕ-", "ТРЯСЕНИЕ"], "ЗАТОПЛЕНИЕ": ["ЗАТОП-", "ЛЕНИЕ"],
@@ -686,7 +713,7 @@ def make_wheel():
         size = 60
         while True:
             fnt = font(SERIF_BOLD, size)
-            if max(d.textlength(t, font=fnt) for t in lines) <= 205 or size < 20:
+            if max(d.textlength(t, font=fnt) for t in lines) <= 190 or size < 20:
                 break
             size -= 2
         lh = int(size * 1.1)
@@ -702,15 +729,15 @@ def make_wheel():
         img.alpha_composite(rot, (int(px - rot.width / 2), int(py - rot.height / 2)))
     d = ImageDraw.Draw(img)
     # ступица
-    for rr, c in ((110, (52, 30, 16)), (98, (196, 156, 78)), (84, (90, 54, 28))):
+    for rr, c in ((110, (16, 22, 36)), (98, (120, 200, 255)), (86, (24, 34, 54))):
         d.ellipse([C - rr, C - rr, C + rr, C + rr], fill=c + (255,))
-    engraved_text(img, (C, C - 14), "КОЛЕСО", font(SERIF_BOLD, 34), (240, 214, 150, 255), depth=1)
-    engraved_text(img, (C, C + 22), "КОНЦА", font(SERIF_BOLD, 34), (240, 214, 150, 255), depth=1)
+    engraved_text(img, (C, C - 14), "КОЛЕСО", font(SERIF_BOLD, 30), (200, 232, 255, 255), depth=1)
+    engraved_text(img, (C, C + 20), "КОНЦА", font(SERIF_BOLD, 30), (200, 232, 255, 255), depth=1)
     # заклёпки
     for i in range(n):
         ang = math.radians(-90 - 180 / n + i * 360 / n)
         px, py = C + math.cos(ang) * 486, C + math.sin(ang) * 486
-        d.ellipse([px - 9, py - 9, px + 9, py + 9], fill=(240, 210, 130, 255), outline=(90, 60, 20, 255), width=2)
+        d.ellipse([px - 9, py - 9, px + 9, py + 9], fill=(220, 240, 255, 255), outline=(20, 40, 70, 255), width=2)
     img = img.resize((640, 640), Image.LANCZOS)
     save(img, "wheel.png")
 
@@ -720,7 +747,7 @@ def make_pointer():
     m = Image.new("L", (W * 2, H * 2), 0)
     ImageDraw.Draw(m).polygon([(W, H * 2 - 8), (12, 24), (W, 4), (W * 2 - 12, 24)], fill=255)
     m = m.filter(ImageFilter.GaussianBlur(1))
-    MATERIALS["brass"] = dict(base=(226, 186, 96), deep=(90, 60, 20), spec=0.9, power=30, grain=0.05, rim=(255, 240, 200))
+    MATERIALS["brass"] = dict(base=(150, 210, 255), deep=(30, 60, 110), spec=0.9, power=30, grain=0.03, rim=(255, 255, 255))
     col, a = bump_shape(m, "brass", blur=6, height=0.8, seed=81)
     save(to_img(col, a).resize((W, H), Image.LANCZOS), "pointer.png")
 
@@ -749,20 +776,170 @@ def make_icons():
     save(img, "icon_doom.png")
 
 
+# ---------------------------------------------------------------- сундук и предметы
+def make_chest():
+    """Сундук на клетке (вид сверху-спереди), 128x128 с прозрачностью."""
+    W = 256
+    m = Image.new("L", (W, W), 0)
+    d = ImageDraw.Draw(m)
+    d.rounded_rectangle([40, 96, 216, 200], 14, fill=255)        # корпус
+    lid = Image.new("L", (W, W), 0)
+    ImageDraw.Draw(lid).rounded_rectangle([36, 60, 220, 118], 30, fill=255)  # крышка
+    MATERIALS["chestwood"] = dict(base=(150, 96, 52), deep=(50, 26, 12), spec=0.3, power=16, grain=0.25, rim=(255, 220, 170))
+    MATERIALS["steel"] = dict(base=(190, 215, 240), deep=(40, 60, 90), spec=0.9, power=40, grain=0.04, rim=(255, 255, 255))
+    bc, ba = bump_shape(m, "chestwood", blur=6, height=0.6, seed=401)
+    lc, la = bump_shape(lid, "chestwood", blur=10, height=1.0, seed=402)
+    bands = Image.new("L", (W, W), 0)
+    db = ImageDraw.Draw(bands)
+    for x in (70, 172):
+        db.rectangle([x, 60, x + 14, 200], fill=255)
+    db.rounded_rectangle([112, 104, 144, 140], 6, fill=255)       # замок
+    bands = Image.fromarray((np.asarray(bands) * ((np.asarray(m) > 0) | (np.asarray(lid) > 0))).astype(np.uint8))
+    sc, sa = bump_shape(bands, "steel", blur=2, height=0.5, seed=403)
+    col, a = comp((bc, ba), (lc, la), (sc, sa), W=W, H=W)
+    # сияние вокруг (сундук заметен на доске)
+    y, x = np.mgrid[0:W, 0:W].astype(np.float32)
+    glow = np.exp(-(((x - 128) / 120) ** 2 + ((y - 130) / 95) ** 2) * 2.2) * 0.55
+    gcol = np.array([140, 220, 255], np.float32)
+    out = col * a[..., None] + gcol[None, None] * glow[..., None] * (1 - a[..., None])
+    oa = np.clip(a + glow * (1 - a), 0, 1)
+    out = np.where(oa[..., None] > 0, out / np.maximum(oa[..., None], 1e-3), 0)
+    save(to_img(out, oa).resize((128, 128), Image.LANCZOS), "chest.png")
+
+
+def item_icon(name, draw_fn, base, seed):
+    S = 192
+    bg = Image.new("L", (S, S), 0)
+    ImageDraw.Draw(bg).ellipse([8, 8, S - 8, S - 8], fill=255)
+    MATERIALS["glass_" + name] = dict(base=base, deep=tuple(int(c * 0.25) for c in base), spec=0.8, power=30, grain=0.03, rim=(255, 255, 255))
+    gc, ga = bump_shape(bg, "glass_" + name, blur=14, height=0.9, seed=seed)
+    fg = Image.new("L", (S, S), 0)
+    draw_fn(ImageDraw.Draw(fg), S)
+    MATERIALS["icon_" + name] = dict(base=(250, 250, 255), deep=(120, 140, 170), spec=0.6, power=20, grain=0.02, rim=(255, 255, 255))
+    fc, fa = bump_shape(fg.filter(ImageFilter.GaussianBlur(0.8)), "icon_" + name, blur=4, height=0.7, seed=seed + 1)
+    col, a = comp((gc, ga), (fc, fa), W=S, H=S)
+    save(to_img(col, a).resize((96, 96), Image.LANCZOS), f"item_{name}.png")
+
+
+def make_items():
+    def shield(d, S):
+        d.polygon([(S / 2, 42), (S - 52, 62), (S - 58, 112), (S / 2, 154), (58, 112), (52, 62)], fill=255)
+    def jump(d, S):
+        d.polygon([(S / 2, 36), (S - 46, 96), (S / 2 + 22, 96), (S / 2 + 22, 156), (S / 2 - 22, 156), (S / 2 - 22, 96), (46, 96)], fill=255)
+    def hourglass(d, S):
+        d.polygon([(56, 40), (S - 56, 40), (S / 2 + 8, S / 2), (S - 56, S - 40), (56, S - 40), (S / 2 - 8, S / 2)], fill=255)
+    def pill(d, S):
+        d.rounded_rectangle([44, 76, S - 44, 116], 20, fill=255)
+        d.ellipse([60, 40, 92, 72], fill=255)
+        d.ellipse([S - 92, S - 72, S - 60, S - 40], fill=255)
+    item_icon("shield", shield, (60, 150, 240), 501)
+    item_icon("jump", jump, (60, 190, 120), 511)
+    item_icon("time", hourglass, (190, 120, 240), 521)
+    item_icon("pill", pill, (240, 110, 150), 531)
+
+
+# ---------------------------------------------------------------- органы пешки (схема)
+def make_anatomy():
+    """Прозрачная «стеклянная» пешка для схемы органов, 256x384."""
+    W, H = 256, 384
+    def prof(y):
+        r = 0
+        if abs(y - 95) < 70: r = max(r, math.sqrt(70 * 70 - (y - 95) ** 2))
+        if 168 <= y <= 186: r = max(r, 62 if 172 <= y <= 182 else 54)
+        if 184 <= y <= 334:
+            t = (y - 184) / 150
+            r = max(r, 48 + 52 * t ** 1.6)
+        if 326 <= y <= 372: r = max(r, 116 if 336 <= y <= 362 else 104)
+        return r
+    ys = np.arange(H, dtype=np.float32)
+    w = np.array([prof(v) for v in ys], np.float32)
+    k = np.array([1, 2, 3, 2, 1], np.float32); k /= k.sum()
+    w = np.convolve(w, k, mode="same")
+    X = (np.arange(W, dtype=np.float32) - W / 2 + 0.5)[None, :].repeat(H, 0)
+    Wm = w[:, None].repeat(W, 1)
+    inside = np.clip(Wm - np.abs(X), 0, 1)
+    nx = np.where(Wm > 0, np.abs(X) / np.maximum(Wm, 1e-3), 1)
+    edge = np.clip(nx, 0, 1) ** 6
+    col = np.zeros((H, W, 3), np.float32) + np.array([150, 210, 255], np.float32)[None, None]
+    col += edge[..., None] * 90
+    a = inside * (0.16 + 0.7 * edge)
+    # блик слева
+    hl = np.exp(-((X + Wm * 0.45) ** 2) / (2 * (Wm * 0.12 + 1) ** 2)) * 0.25 * inside
+    col += hl[..., None] * 255
+    a = np.clip(a + hl, 0, 1)
+    save(to_img(col, a), "anatomy_pawn.png")
+
+    MATERIALS["brain"] = dict(base=(246, 160, 180), deep=(120, 40, 70), spec=0.35, power=18, grain=0.08, rim=(255, 220, 230))
+    MATERIALS["heart"] = dict(base=(226, 40, 60), deep=(70, 0, 10), spec=0.7, power=28, grain=0.05, rim=(255, 180, 180))
+    MATERIALS["lung"] = dict(base=(240, 130, 140), deep=(110, 30, 50), spec=0.3, power=14, grain=0.15, rim=(255, 210, 220))
+    MATERIALS["stomach"] = dict(base=(236, 170, 120), deep=(110, 50, 20), spec=0.4, power=16, grain=0.08, rim=(255, 230, 200))
+
+    # мозг: две полушария с извилинами
+    S = 256
+    m = Image.new("L", (S, S // 2 + 40), 0)
+    ImageDraw.Draw(m).ellipse([12, 16, S - 12, S // 2 + 28], fill=255)
+    rng = np.random.default_rng(601)
+    det = Image.new("L", m.size, 0)
+    dd = ImageDraw.Draw(det)
+    for _ in range(26):
+        x, y = rng.uniform(30, S - 30), rng.uniform(30, S // 2 + 10)
+        pts = [(x, y)]
+        ang = rng.uniform(0, 6.28)
+        for _ in range(6):
+            ang += rng.uniform(-1.2, 1.2)
+            x += math.cos(ang) * 12; y += math.sin(ang) * 9
+            pts.append((x, y))
+        dd.line(pts, fill=255, width=5, joint="curve")
+    dd.line([(S / 2, 20), (S / 2, S // 2 + 26)], fill=255, width=6)
+    detail = -np.asarray(det.filter(ImageFilter.GaussianBlur(2))).astype(np.float32) / 255 * 9
+    c, a = bump_shape(m, "brain", blur=10, height=1.1, seed=602, details=detail)
+    save(to_img(c, a).resize((128, 84), Image.LANCZOS), "organ_brain.png")
+
+    # сердце
+    m = Image.new("L", (S, S), 0)
+    d = ImageDraw.Draw(m)
+    d.ellipse([28, 40, 136, 148], fill=255); d.ellipse([120, 40, 228, 148], fill=255)
+    d.polygon([(34, 112), (222, 112), (128, 232)], fill=255)
+    c, a = bump_shape(m.filter(ImageFilter.GaussianBlur(2)), "heart", blur=14, height=1.2, seed=611)
+    save(to_img(c, a).resize((96, 96), Image.LANCZOS), "organ_heart.png")
+
+    # лёгкое (левое; правое — зеркально в игре)
+    m = Image.new("L", (S // 2 + 30, S), 0)
+    d = ImageDraw.Draw(m)
+    d.ellipse([14, 30, 150, 246], fill=255)
+    d.rectangle([110, 0, 160, 80], fill=0)
+    det = Image.new("L", m.size, 0)
+    dd = ImageDraw.Draw(det)
+    for k2 in range(7):
+        dd.line([(120, 60 + k2 * 6), (40 + k2 * 6, 120 + k2 * 16)], fill=255, width=3)
+    detail = -np.asarray(det.filter(ImageFilter.GaussianBlur(2))).astype(np.float32) / 255 * 5
+    c, a = bump_shape(m.filter(ImageFilter.GaussianBlur(2)), "lung", blur=12, height=1.0, seed=621, details=detail)
+    save(to_img(c, a).resize((60, 96), Image.LANCZOS), "organ_lung.png")
+
+    # желудок
+    m = Image.new("L", (S, S // 2 + 30), 0)
+    d = ImageDraw.Draw(m)
+    d.ellipse([20, 20, S - 20, S // 2 + 10], fill=255)
+    d.ellipse([S - 70, 4, S - 30, 50], fill=255)
+    c, a = bump_shape(m.filter(ImageFilter.GaussianBlur(2)), "stomach", blur=12, height=1.0, seed=631)
+    save(to_img(c, a).resize((128, 79), Image.LANCZOS), "organ_stomach.png")
+
+
 if __name__ == "__main__":
     make_tiles()
+    make_table()
     make_frame()
     make_pieces()
-    make_feet()
     make_shadow()
     make_pit()
     make_water()
     make_abyss()
     make_fog()
     make_signs()
-    make_panel()
-    make_slot()
     make_wheel()
     make_pointer()
     make_icons()
+    make_chest()
+    make_items()
+    make_anatomy()
     print("готово:", len(os.listdir(OUT)), "файлов")

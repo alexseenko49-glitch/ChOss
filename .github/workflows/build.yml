@@ -31,14 +31,14 @@ jobs:
         run: |
           if (!(Test-Path publish/ChOss.exe)) { throw "ChOss.exe не найден" }
           Copy-Item README.md publish/README.md
-          Compress-Archive -Path publish/ChOss.exe, publish/README.md -DestinationPath ChOss-0.1-windows.zip
-          Get-Item publish/ChOss.exe, ChOss-0.1-windows.zip | Format-Table Name, Length
+          Compress-Archive -Path publish/ChOss.exe, publish/README.md -DestinationPath ChOss-0.2-windows.zip
+          Get-Item publish/ChOss.exe, ChOss-0.2-windows.zip | Format-Table Name, Length
 
       - name: Выложить версию для Windows
         uses: actions/upload-artifact@v4
         with:
-          name: ChOss-0.1-windows
-          path: ChOss-0.1-windows.zip
+          name: ChOss-0.2-windows
+          path: ChOss-0.2-windows.zip
 
   android:
     name: ChOss.apk (Android)
@@ -79,14 +79,14 @@ jobs:
       - name: Найти подписанный APK
         run: |
           ls -la publish-android
-          cp "$(ls publish-android/*-Signed.apk | head -n 1)" ../../ChOss-0.1.apk
-          ls -la ../../ChOss-0.1.apk
+          cp "$(ls publish-android/*-Signed.apk | head -n 1)" ../../ChOss-0.2.apk
+          ls -la ../../ChOss-0.2.apk
 
       - name: Выложить APK
         uses: actions/upload-artifact@v4
         with:
-          name: ChOss-0.1-android
-          path: ChOss-0.1.apk
+          name: ChOss-0.2-android
+          path: ChOss-0.2.apk
 
   release:
     name: Релиз (только для тегов v*)
@@ -101,5 +101,5 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/ChOss-0.1-windows.zip
-            dist/ChOss-0.1.apk
+            dist/ChOss-0.2-windows.zip
+            dist/ChOss-0.2.apk

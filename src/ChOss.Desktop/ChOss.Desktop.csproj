@@ -7,7 +7,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>ChOss</AssemblyName>
     <RootNamespace>ChOss</RootNamespace>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>ChOss</Product>
     <Description>ChOss — шахматы, в которых вы пешка</Description>
     <InvariantGlobalization>true</InvariantGlobalization>

@@ -9,7 +9,7 @@ namespace ChOss;
 public static class Assets
 {
     static readonly Dictionary<string, Texture2D> Tex = new();
-    public static FontSystem Ui, UiBold, Serif, SerifBig;
+    public static FontSystem Ui, UiBold, Serif, SerifBig, Head, Fancy;
     public static bool Mipmaps = true;
 
     static Stream Res(string name)
@@ -81,11 +81,12 @@ public static class Assets
 
     public static void Load()
     {
-        Ui = LoadFont("LiberationSans-Regular.ttf");
-        UiBold = LoadFont("LiberationSans-Bold.ttf");
-        Serif = LoadFont("LiberationSerif-Bold.ttf");
-        SerifBig = Serif;
-        foreach (var n in new[] { "abyss", "fog", "board_frame" }) Gx.Tiled.Add(T(n));
+        Ui = LoadFont("Rubik-Medium.ttf");
+        UiBold = LoadFont("Rubik-Bold.ttf");
+        Head = LoadFont("RussoOne-Regular.ttf");
+        Fancy = LoadFont("RuslanDisplay-Regular.ttf");
+        Serif = Head; SerifBig = Head;
+        foreach (var n in new[] { "abyss", "fog", "board_frame", "table" }) Gx.Tiled.Add(T(n));
         for (int i = 0; i < 8; i++) Gx.Tiled.Add(T("water_" + i));
     }
 }
