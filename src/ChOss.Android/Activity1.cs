@@ -40,9 +40,11 @@ public class Activity1 : AndroidGameActivity
     void HideSystemUi()
     {
         // полноэкранный режим без панелей навигации
-#pragma warning disable CA1422
-        Window?.DecorView?.SetSystemUiVisibility((StatusBarVisibility)(SystemUiFlags.ImmersiveSticky | SystemUiFlags.Fullscreen |
-            SystemUiFlags.HideNavigation | SystemUiFlags.LayoutFullscreen | SystemUiFlags.LayoutHideNavigation | SystemUiFlags.LayoutStable));
-#pragma warning restore CA1422
+        var decor = Window?.DecorView;
+        if (decor == null) return;
+#pragma warning disable CA1422, CA1416, CS0618
+        decor.SystemUiVisibility = (StatusBarVisibility)(SystemUiFlags.ImmersiveSticky | SystemUiFlags.Fullscreen |
+            SystemUiFlags.HideNavigation | SystemUiFlags.LayoutFullscreen | SystemUiFlags.LayoutHideNavigation | SystemUiFlags.LayoutStable);
+#pragma warning restore CA1422, CA1416, CS0618
     }
 }
