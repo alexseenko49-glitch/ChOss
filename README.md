@@ -101,7 +101,7 @@ Android (нужны `dotnet workload install android`, Android SDK и Java 17):
 dotnet publish src/ChOss.Android/ChOss.Android.csproj -c Release -f net10.0-android -o publish-android
 ```
 
-GitHub Actions (`.github/workflows/build.yml`) на каждом push собирает сразу две вещи: `ChOss-0.2-windows` (архив с ChOss.exe) и `ChOss-0.2-android` (ChOss-0.2.apk). Если поставить тег вида `v0.1`, обе сборки прикрепятся к релизу.
+GitHub Actions (`.github/workflows/build.yml`) на каждом push собирает сразу две вещи: `ChOss-0.2-windows` (архив с ChOss.exe) и `ChOss-0.2-android` (ChOss-0.2.apk). Если поставить тег вида `v0.2`, обе сборки прикрепятся к релизу.
 
 ## Текстуры
 
