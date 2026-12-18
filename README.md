@@ -1,6 +1,6 @@
 # ChOss 0.1 — шахматы, в которых вы пешка
 
-2D-игра для Windows на C# (.NET 8 + raylib). Всё в игре — интерфейс, сообщения и надписи на текстурах — на русском языке.
+2D-игра для Windows и Android на C# (.NET 8 + MonoGame). Всё в игре — интерфейс, сообщения и надписи на текстурах — на русском языке.
 
 ## Как запустить
 
@@ -8,7 +8,21 @@
 2. Windows может показать окно «Windows защитил ваш компьютер», потому что у файла нет цифровой подписи. Нажмите «Подробнее», затем «Выполнить в любом случае».
 3. Нужна видеокарта с поддержкой OpenGL 3.3 (есть почти у всех компьютеров последних 10 лет).
 
-## Управление
+## Как установить на Android
+
+1. Скачайте `ChOss-0.1.apk` и откройте его на телефоне.
+2. Android попросит разрешить установку из этого источника (браузера или файлового менеджера): разрешите и нажмите «Установить».
+3. Нужен Android 6.0 или новее. Игра идёт в горизонтальном режиме.
+
+## Управление на телефоне
+
+* **ВПЕРЁД** (большая кнопка справа) — шаг вперёд, если держать — пешка идёт сама.
+* **АТАКА** (слева сверху) — удар по диагонали.
+* **ПРОПУСК** (слева снизу) — пропустить ход.
+* Касание экрана — начать игру, продолжить или начать заново.
+* Системная кнопка «Назад» — в меню.
+
+## Управление на ПК
 
 | Клавиша | Действие |
 |---|---|
@@ -45,7 +59,7 @@
 
 ## Туман и оптимизация
 
-* По краям экрана туман размывает клетки (шейдер).
+* По краям экрана туман размывает клетки.
 * Впереди видно только три ряда — враги выходят из тумана.
 * Доска 6000 × 6000 не хранится целиком: враги, провалы и вода существуют только рядом с пешкой и создаются по мере продвижения.
 
@@ -55,22 +69,28 @@
 
 ## Сборка из исходников
 
-Нужен .NET 8 SDK.
+Нужен .NET 8 SDK. Общий код игры лежит в `src/Shared`, проект для Windows — в `src/ChOss.Desktop`, для Android — в `src/ChOss.Android`.
+
+Windows:
 
 ```
-dotnet publish src/ChOss.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
+dotnet publish src/ChOss.Desktop/ChOss.Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
 ```
 
-Готовый файл: `publish/ChOss.exe`. Собирать можно и на Linux или macOS — результат всё равно для Windows.
+Android (нужны `dotnet workload install android`, Android SDK и Java 17):
 
-GitHub Actions (`.github/workflows/build.yml`) собирает `.exe` на каждом push и выкладывает его как артефакт `ChOss-0.1-windows`. Если поставить тег вида `v0.1`, сборка ещё и прикрепится к релизу.
+```
+dotnet publish src/ChOss.Android/ChOss.Android.csproj -c Release -f net8.0-android -o publish-android
+```
+
+GitHub Actions (`.github/workflows/build.yml`) на каждом push собирает сразу две вещи: `ChOss-0.1-windows` (архив с ChOss.exe) и `ChOss-0.1-android` (ChOss-0.1.apk). Если поставить тег вида `v0.1`, обе сборки прикрепятся к релизу.
 
 ## Текстуры
 
-Все текстуры нарисованы процедурно скриптом `tools/make_textures.py` (Python 3, numpy, Pillow) и уже лежат в `src/Assets/Textures`. Чтобы перерисовать их:
+Все текстуры нарисованы процедурно скриптом `tools/make_textures.py` (Python 3, numpy, Pillow) и уже лежат в `src/Shared/Assets/Textures`. Чтобы перерисовать их:
 
 ```
-python3 tools/make_textures.py src/Assets/Textures src/Assets/Fonts
+python3 tools/make_textures.py src/Shared/Assets/Textures src/Shared/Assets/Fonts
 ```
 
-Шрифты Liberation распространяются по лицензии SIL Open Font License (см. `src/Assets/Fonts/LICENSE-Liberation.txt`).
+Шрифты Liberation распространяются по лицензии SIL Open Font License (см. `src/Shared/Assets/Fonts/LICENSE-Liberation.txt`).

@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-android</TargetFramework>
+    <SupportedOSPlatformVersion>23</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+    <RootNamespace>ChOss</RootNamespace>
+    <AssemblyName>ChOss</AssemblyName>
+    <ApplicationId>com.choss.game</ApplicationId>
+    <ApplicationTitle>ChOss</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <RuntimeIdentifiers>android-arm64;android-arm</RuntimeIdentifiers>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MonoGame.Framework.Android" Version="3.8.6.1" />
+    <PackageReference Include="FontStashSharp.MonoGame" Version="1.6.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\Shared\**\*.cs" />
+    <EmbeddedResource Include="..\Shared\Assets\Textures\*.png" LogicalName="tex.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\Shared\Assets\Fonts\*.ttf" LogicalName="font.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

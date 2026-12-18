@@ -1,4 +1,6 @@
-using Raylib_cs;
+using FontStashSharp;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 
 namespace ChOss;
 
@@ -6,7 +8,7 @@ public enum Screen { Menu, Play, Falling, Dead, Won }
 public enum WheelPhase { Idle, Grow, Spin, Show, Shrink }
 
 /// Логика игры: экраны, ходы, события Колеса Конца.
-public partial class Game
+public partial class GameState
 {
     // -------------------------------------------------------------- состояние
     public Screen Scr = Screen.Menu;
@@ -46,17 +48,16 @@ public partial class Game
 
     // ввод
     public float WHeld;
-    public KeyboardKey Virtual = KeyboardKey.Null;
     public bool Quit;
 
-    public Game()
+    public GameState()
     {
         var env = Environment.GetEnvironmentVariable("CHOSS_WHEEL_SECONDS");
         if (env != null && float.TryParse(env, System.Globalization.NumberStyles.Float,
                 System.Globalization.CultureInfo.InvariantCulture, out var s) && s > 1) WheelPeriod = s;
     }
 
-    bool Pressed(KeyboardKey k) => Raylib.IsKeyPressed(k) || Virtual == k;
+    static bool Pressed(Act a) => Input.Pressed(a);
 
     public void Say(string text, Color? c = null, float time = 3.2f)
     {
@@ -93,7 +94,7 @@ public partial class Game
     }
 
     // -------------------------------------------------------------- ход игрока
-    bool Busy()
+    public bool Busy()
     {
         if (!PMo.Done || PDying || LandT < 0.7f || WPhase != WheelPhase.Idle) return true;
         foreach (var e in W.Enemies) if (!e.Mo.Done) return true;
@@ -102,13 +103,13 @@ public partial class Game
 
     void HandleInput(float dt)
     {
-        if (Raylib.IsKeyDown(KeyboardKey.W)) WHeld += dt; else WHeld = 0;
+        if (Input.Down(Act.Forward)) WHeld += dt; else WHeld = 0;
         if (Busy()) return;
 
-        bool w = Pressed(KeyboardKey.W) || (WHeld > 0.35f && Raylib.IsKeyDown(KeyboardKey.W));
+        bool w = Pressed(Act.Forward) || (WHeld > 0.35f && Input.Down(Act.Forward));
         if (w) ActForward();
-        else if (Pressed(KeyboardKey.Q)) ActAttack();
-        else if (Pressed(KeyboardKey.R)) { Say("Вы пропускаете ход."); EndPlayerTurn(0.05f); }
+        else if (Pressed(Act.Attack)) ActAttack();
+        else if (Pressed(Act.Skip)) { Say("Вы пропускаете ход."); EndPlayerTurn(0.05f); }
     }
 
     void WarnAim()
@@ -212,9 +213,9 @@ public partial class Game
     }
 
     /// Простой бот для автопроверки баланса.
-    public KeyboardKey BotChoice()
+    public Act BotChoice()
     {
-        return Sim.Choose(W, PC, PR) switch { 1 => KeyboardKey.W, 2 => KeyboardKey.Q, _ => KeyboardKey.R };
+        return Sim.Choose(W, PC, PR) switch { 1 => Act.Forward, 2 => Act.Attack, _ => Act.Skip };
     }
 
     void Die(string reason, float after)
@@ -353,30 +354,30 @@ public partial class Game
         if (ShakeT > 0) ShakeT -= dt;
         if (FadeIn > 0) FadeIn -= dt * 1.2f;
 
-        if (Raylib.IsKeyPressed(KeyboardKey.F11)) Raylib.ToggleBorderlessWindowed();
+        if (Pressed(Act.Fullscreen)) Platform.ToggleFullscreen?.Invoke();
 
         switch (Scr)
         {
             case Screen.Menu:
-                if (Pressed(KeyboardKey.Enter) || Pressed(KeyboardKey.Space)) NewGame();
-                else if (Pressed(KeyboardKey.Escape)) Quit = true;
+                if (Pressed(Act.Confirm)) NewGame();
+                else if (Pressed(Act.Back)) Platform.Quit?.Invoke();
                 break;
             case Screen.Play:
-                if (Pressed(KeyboardKey.Escape) && WPhase == WheelPhase.Idle) { Scr = Screen.Menu; break; }
+                if (Pressed(Act.Back) && WPhase == WheelPhase.Idle) { Scr = Screen.Menu; break; }
                 UpdateWheel(dt);
                 if (!PDying) HandleInput(dt);
                 break;
             case Screen.Falling:
                 FallT += dt;
-                if (FallT > 3.2f && (Pressed(KeyboardKey.Enter) || Pressed(KeyboardKey.Space) || Pressed(KeyboardKey.W)))
+                if (FallT > 3.2f && (Pressed(Act.Confirm) || Pressed(Act.Forward)))
                     FallT = MathF.Max(FallT, 7.4f);
                 if (FallT >= 7.6f) EnterBigBoard();
                 break;
             case Screen.Dead:
             case Screen.Won:
                 DeadT += dt;
-                if (DeadT > 0.8f && Pressed(KeyboardKey.Enter)) NewGame();
-                else if (Pressed(KeyboardKey.Escape)) Scr = Screen.Menu;
+                if (DeadT > 0.8f && Pressed(Act.Confirm)) NewGame();
+                else if (Pressed(Act.Back)) Scr = Screen.Menu;
                 break;
         }
 

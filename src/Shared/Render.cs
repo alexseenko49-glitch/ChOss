@@ -1,12 +1,13 @@
-using System.Numerics;
-using Raylib_cs;
+using FontStashSharp;
+using Microsoft.Xna.Framework;
+using Microsoft.Xna.Framework.Graphics;
 
 namespace ChOss;
 
 /// Отрисовка: мир в текстуру -> туман шейдером -> интерфейс поверх.
-public partial class Game
+public partial class GameState
 {
-    RenderTexture2D rt;
+    RenderTarget2D rt;
     int rtW, rtH;
     float sw, sh, cs, baseY;
 
@@ -20,18 +21,18 @@ public partial class Game
     static Color A(Color c, float a) => new(c.R, c.G, c.B, (byte)Math.Clamp(c.A * a, 0, 255));
 
     // -------------------------------------------------------------- текст
-    public static void Text(Font f, string s, float x, float y, float size, Color c, int align = 0, bool shadow = true)
+    public static void Text(FontSystem f, string s, float x, float y, float size, Color c, int align = 0, bool shadow = true)
     {
-        var m = Raylib.MeasureTextEx(f, s, size, 0);
+        var m = Gx.MeasureTextEx(f, s, size, 0);
         float ox = align == 1 ? m.X / 2 : align == 2 ? m.X : 0;
-        if (shadow) Raylib.DrawTextEx(f, s, new Vector2(x - ox + 2, y + 2), size, 0, new Color(0, 0, 0, (int)(c.A * 0.7f)));
-        Raylib.DrawTextEx(f, s, new Vector2(x - ox, y), size, 0, c);
+        if (shadow) Gx.DrawTextEx(f, s, new Vector2(x - ox + 2, y + 2), size, 0, new Color(0, 0, 0, (int)(c.A * 0.7f)));
+        Gx.DrawTextEx(f, s, new Vector2(x - ox, y), size, 0, c);
     }
 
-    static float Measure(Font f, string s, float size) => Raylib.MeasureTextEx(f, s, size, 0).X;
+    static float Measure(FontSystem f, string s, float size) => Gx.MeasureTextEx(f, s, size, 0).X;
 
     /// Перенос по словам в заданную ширину.
-    static List<string> Wrap(Font f, string s, float size, float width)
+    static List<string> Wrap(FontSystem f, string s, float size, float width)
     {
         var lines = new List<string>();
         var cur = "";
@@ -45,65 +46,113 @@ public partial class Game
         return lines;
     }
 
-    static void Panel(Rectangle r, float alpha = 1f)
+    static void Panel(Rect r, float alpha = 1f)
     {
         var tex = Assets.T("panel");
-        var np = new NPatchInfo { Source = new Rectangle(0, 0, 96, 96), Left = 24, Top = 24, Right = 24, Bottom = 24, Layout = NPatchLayout.NinePatch };
-        Raylib.DrawTextureNPatch(tex, np, r, Vector2.Zero, 0, A(Color.White, alpha));
+        var np = new NPatchInfo { Source = new Rect(0, 0, 96, 96), Left = 24, Top = 24, Right = 24, Bottom = 24 };
+        Gx.DrawTextureNPatch(tex, np, r, Vector2.Zero, 0, A(Color.White, alpha));
     }
 
     static void Tex(Texture2D t, float x, float y, float w, float h, Color tint, float rot = 0, float ox = 0.5f, float oy = 0.5f)
     {
-        Raylib.DrawTexturePro(t, new Rectangle(0, 0, t.Width, t.Height), new Rectangle(x, y, w, h),
+        Gx.DrawTexturePro(t, new Rect(0, 0, t.Width, t.Height), new Rect(x, y, w, h),
             new Vector2(w * ox, h * oy), rot, tint);
     }
 
     // -------------------------------------------------------------- кадр целиком
-    public void Draw()
+    RenderTarget2D frame, rtHalf, rtQuarter, rtEighth;
+
+    static RenderTarget2D NewRt(int w, int h) =>
+        new(Gx.Dev, Math.Max(1, w), Math.Max(1, h), false, SurfaceFormat.Color, DepthFormat.None, 0, RenderTargetUsage.PreserveContents);
+
+    /// Рисует кадр в текстуру frame; вызывающий выводит её на экран.
+    public RenderTarget2D Draw()
     {
-        sw = Raylib.GetScreenWidth(); sh = Raylib.GetScreenHeight();
+        sw = Gx.ScreenW; sh = Gx.ScreenH;
         cs = MathF.Floor(sh / 7.0f);
         baseY = sh - 2.3f * cs;
         if (rtW != (int)sw || rtH != (int)sh)
         {
-            if (rtW != 0) Raylib.UnloadRenderTexture(rt);
-            rt = Raylib.LoadRenderTexture((int)sw, (int)sh);
-            Raylib.SetTextureFilter(rt.Texture, TextureFilter.Bilinear);
+            frame?.Dispose(); rt?.Dispose(); rtHalf?.Dispose(); rtQuarter?.Dispose(); rtEighth?.Dispose();
+            frame = NewRt((int)sw, (int)sh);
+            rt = NewRt((int)sw, (int)sh);
+            rtHalf = NewRt((int)sw / 2, (int)sh / 2);
+            rtQuarter = NewRt((int)sw / 4, (int)sh / 4);
+            rtEighth = NewRt((int)MathF.Ceiling(sw / 8), (int)MathF.Ceiling(sh / 8));
             rtW = (int)sw; rtH = (int)sh;
         }
 
-        if (Scr == Screen.Menu) { Raylib.BeginDrawing(); DrawMenu(); Shot(); Raylib.EndDrawing(); return; }
+        if (Scr == Screen.Menu)
+        {
+            Gx.Target(frame); Gx.Clear(Color.Black);
+            Input.Buttons.Clear();
+            DrawMenu();
+            Gx.End();
+            Shot();
+            return frame;
+        }
 
-        Raylib.BeginTextureMode(rt);
-        Raylib.ClearBackground(Color.Black);
+        // 1. мир
+        Gx.Target(rt); Gx.Clear(Color.Black);
         DrawWorld();
-        Raylib.EndTextureMode();
+        // 2. размытая копия для тумана (уменьшение в 8 раз по шагам)
+        Blit(rt, rtHalf); Blit(rtHalf, rtQuarter); Blit(rtQuarter, rtEighth);
 
-        Raylib.BeginDrawing();
-        Raylib.ClearBackground(Color.Black);
+        // 3. кадр: мир + туман по краям + интерфейс
+        Gx.Target(frame); Gx.Clear(Color.Black);
         float shx = 0, shy = 0;
         if (ShakeT > 0)
         {
             float a = ShakeAmp * MathF.Min(1, ShakeT) * cs * 0.09f;
             shx = MathF.Sin(Time * 61) * a; shy = MathF.Cos(Time * 47) * a;
         }
-        Raylib.BeginShaderMode(Assets.Fog);
-        Raylib.SetShaderValue(Assets.Fog, Assets.FogRes, new Vector2(sw, sh), ShaderUniformDataType.Vec2);
-        Raylib.SetShaderValue(Assets.Fog, Assets.FogTime, Time, ShaderUniformDataType.Float);
-        Raylib.SetShaderValue(Assets.Fog, Assets.FogColor, new Vector3(FogCol.R / 255f, FogCol.G / 255f, FogCol.B / 255f), ShaderUniformDataType.Vec3);
-        Raylib.SetShaderValue(Assets.Fog, Assets.FogStrength, 1.0f, ShaderUniformDataType.Float);
-        Raylib.SetShaderValueTexture(Assets.Fog, Assets.FogTex, Assets.T("fog"));
-        Raylib.DrawTexturePro(rt.Texture, new Rectangle(0, 0, sw, -sh), new Rectangle(shx, shy, sw, sh), Vector2.Zero, 0, Color.White);
-        Raylib.EndShaderMode();
+        Gx.DrawTexturePro(rt, new Rect(0, 0, sw, sh), new Rect(shx, shy, sw, sh), Vector2.Zero, 0, Color.White);
+        DrawEdgeFog(shx, shy);
 
         DrawDoomTint();
         DrawHud();
         if (Scr == Screen.Falling) DrawFalling();
         if (Scr == Screen.Dead) DrawEnd(false);
         if (Scr == Screen.Won) DrawEnd(true);
-        if (FadeIn > 0) Raylib.DrawRectangle(0, 0, (int)sw, (int)sh, A(Color.Black, Math.Clamp(FadeIn, 0, 1)));
+        if (FadeIn > 0) Gx.DrawRectangle(0, 0, (int)sw, (int)sh, A(Color.Black, Math.Clamp(FadeIn, 0, 1)));
+        Gx.End();
         Shot();
-        Raylib.EndDrawing();
+        return frame;
+    }
+
+    static void Blit(RenderTarget2D from, RenderTarget2D to)
+    {
+        Gx.Target(to); Gx.Clear(Color.Black);
+        Gx.DrawTexturePro(from, new Rect(0, 0, from.Width, from.Height), new Rect(0, 0, to.Width, to.Height), Vector2.Zero, 0, Color.White);
+        Gx.End();
+    }
+
+    /// Туман по краям экрана: размытая картинка и дымка, тем гуще, чем ближе к краю.
+    void DrawEdgeFog(float shx, float shy)
+    {
+        const int step = 8;
+        float band = sh * 0.24f;
+        int n = (int)MathF.Ceiling(band / step);
+        var noise = Assets.T("fog");
+        float Ramp(int i) { float t = 1 - (i + 0.5f) / n; return t * t * (3 - 2 * t); }
+        void Strip(int x, int y, int w, int h, float a)
+        {
+            if (w <= 0 || h <= 0 || a <= 0.01f) return;
+            Gx.DrawTexturePro(rtEighth, new Rect(x / step, y / step, w / step, h / step), new Rect(x + shx, y + shy, w, h), Vector2.Zero, 0, A(Color.White, a));
+            Gx.DrawRectangle(x, y, w, h, A(FogCol, a * 0.42f));
+            float nx = x * 0.6f + Time * 9, ny = y * 0.6f + Time * 4;
+            Gx.DrawTexturePro(noise, new Rect(nx, ny, w * 0.6f, h * 0.6f), new Rect(x, y, w, h), Vector2.Zero, 0, A(new Color(170, 176, 188, 255), a * 0.45f));
+        }
+        int W8 = (int)MathF.Ceiling(sw / step) * step, H8 = (int)MathF.Ceiling(sh / step) * step;
+        for (int i = 0; i < n; i++)
+        {
+            float a = Ramp(i);
+            int o = i * step;
+            Strip(0, o, W8, step, a);                              // верх
+            Strip(0, (H8 / step - 1 - i) * step, W8, step, a);     // низ
+            Strip(o, (n) * step, step, H8 - 2 * n * step, a);      // левый край (между верхом и низом)
+            Strip((W8 / step - 1 - i) * step, n * step, step, H8 - 2 * n * step, a);
+        }
     }
 
     public string PendingShot;
@@ -111,10 +160,8 @@ public partial class Game
     void Shot()
     {
         if (PendingShot == null) return;
-        Rlgl.DrawRenderBatchActive();
-        var img = Raylib.LoadImageFromScreen();
-        Raylib.ExportImage(img, PendingShot);
-        Raylib.UnloadImage(img);
+        Gx.Dev.SetRenderTarget(null);
+        using (var f = File.Create(PendingShot)) frame.SaveAsPng(f, frame.Width, frame.Height);
         PendingShot = null;
     }
 
@@ -123,9 +170,9 @@ public partial class Game
     {
         var t = Assets.T("abyss");
         float px = CamX * cs * 0.25f + Time * 6, py = -CamY * cs * 0.25f + Time * 3;
-        Raylib.DrawTexturePro(t, new Rectangle(px, py, sw, sh), new Rectangle(0, 0, sw, sh), Vector2.Zero, 0, A(Color.White, alpha));
+        Gx.DrawTexturePro(t, new Rect(px, py, sw, sh), new Rect(0, 0, sw, sh), Vector2.Zero, 0, A(Color.White, alpha));
         float px2 = CamX * cs * 0.5f - Time * 4, py2 = -CamY * cs * 0.5f;
-        Raylib.DrawTexturePro(t, new Rectangle(px2 * 0.7f, py2 * 0.7f, sw * 0.7f, sh * 0.7f), new Rectangle(0, 0, sw, sh), Vector2.Zero, 0, A(new Color(255, 255, 255, 90), alpha));
+        Gx.DrawTexturePro(t, new Rect(px2 * 0.7f, py2 * 0.7f, sw * 0.7f, sh * 0.7f), new Rect(0, 0, sw, sh), Vector2.Zero, 0, A(new Color(255, 255, 255, 90), alpha));
     }
 
     static int Hash(int c, int r) => (int)(((uint)(c * 73856093) ^ (uint)(r * 19349663)) % 4u);
@@ -149,19 +196,19 @@ public partial class Game
                 bool light = (c + r) % 2 == 1;
                 var t = Assets.T((light ? "tile_light_" : "tile_dark_") + Hash(c, r));
                 float x = SX(c) - cs / 2, y = SY(r) - cs / 2;
-                Raylib.DrawTexturePro(t, new Rectangle(0, 0, 128, 128), new Rectangle(x, y, cs + 0.5f, cs + 0.5f), Vector2.Zero, 0, A(Color.White, a));
+                Gx.DrawTexturePro(t, new Rect(0, 0, 128, 128), new Rect(x, y, cs + 0.5f, cs + 0.5f), Vector2.Zero, 0, A(Color.White, a));
                 long k = World.Key(c, r);
                 if (W.Water.TryGetValue(k, out int wend))
                 {
                     float age = W.WaterAge.TryGetValue(k, out var wa) ? Time - wa : 9;
                     float wAlpha = Math.Clamp(age / 0.6f, 0, 1) * Math.Clamp((wend - Turn) / 3f, 0.25f, 1);
                     int frame = (int)(Time * 6 + (c * 3 + r * 5)) % 8;
-                    Raylib.DrawTexturePro(Assets.T("water_" + frame), new Rectangle(0, 0, 128, 128), new Rectangle(x, y, cs + 0.5f, cs + 0.5f), Vector2.Zero, 0, A(Color.White, a * wAlpha));
+                    Gx.DrawTexturePro(Assets.T("water_" + frame), new Rect(0, 0, 128, 128), new Rect(x, y, cs + 0.5f, cs + 0.5f), Vector2.Zero, 0, A(Color.White, a * wAlpha));
                 }
                 if (W.Pits.TryGetValue(k, out int pend))
                 {
                     float fill = Math.Clamp((pend - Turn) / 4f, 0.3f, 1f);
-                    Raylib.DrawTexturePro(Assets.T("pit"), new Rectangle(0, 0, 128, 128), new Rectangle(x, y, cs, cs), Vector2.Zero, 0, A(Color.White, a * fill));
+                    Gx.DrawTexturePro(Assets.T("pit"), new Rect(0, 0, 128, 128), new Rect(x, y, cs, cs), Vector2.Zero, 0, A(Color.White, a * fill));
                 }
             }
         }
@@ -192,7 +239,7 @@ public partial class Game
             if (a <= 0) return;
             float y = top ? SY(row) - cs / 2 - th : SY(row) + cs / 2;
             float x0 = SX(c0) - cs / 2 - th, x1 = SX(c1) + cs / 2 + th;
-            Raylib.DrawTexturePro(t, new Rectangle(0, 0, (x1 - x0) / th * 32, top ? -32 : 32), new Rectangle(x0, y, x1 - x0, th), Vector2.Zero, 0, A(tint, a));
+            Gx.DrawTexturePro(t, new Rect(0, 0, (x1 - x0) / th * 32, top ? -32 : 32), new Rect(x0, y, x1 - x0, th), Vector2.Zero, 0, A(tint, a));
         }
         void VStrip(float col, int r0, int r1, bool right)
         {
@@ -201,7 +248,7 @@ public partial class Game
                 float a = CellAlpha(r);
                 if (a <= 0) continue;
                 float x = right ? SX(col) + cs / 2 : SX(col) - cs / 2 - th;
-                Raylib.DrawTexturePro(t, new Rectangle(0, 0, cs / th * 32, 32), new Rectangle(x + th, SY(r) - cs / 2, cs + 0.5f, th), Vector2.Zero, 90, A(tint, a));
+                Gx.DrawTexturePro(t, new Rect(0, 0, cs / th * 32, 32), new Rect(x + th, SY(r) - cs / 2, cs + 0.5f, th), Vector2.Zero, 90, A(tint, a));
             }
         }
         int c0 = Math.Max(1, cMin), c1 = Math.Min(W.Cols, cMax);
@@ -232,14 +279,14 @@ public partial class Game
         float y = SY(W.VoidRow + 0.5f);
         if (y < 0 || y > sh + cs) return;
         float pulse = 0.6f + 0.4f * MathF.Sin(Time * 5);
-        Raylib.DrawRectangleGradientV(0, (int)(y - cs * 0.35f), (int)sw, (int)(cs * 0.35f), new Color(255, 60, 30, 0), new Color(255, 70, 30, (int)(150 * pulse)));
-        Raylib.DrawRectangleGradientV(0, (int)y, (int)sw, (int)(cs * 0.6f), new Color(120, 10, 10, (int)(200 * pulse)), new Color(0, 0, 0, 0));
+        Gx.DrawRectangleGradientV(0, (int)(y - cs * 0.35f), (int)sw, (int)(cs * 0.35f), new Color(255, 60, 30, 0), new Color(255, 70, 30, (int)(150 * pulse)));
+        Gx.DrawRectangleGradientV(0, (int)y, (int)sw, (int)(cs * 0.6f), new Color(120, 10, 10, (int)(200 * pulse)), new Color(0, 0, 0, 0));
         // осыпающиеся обломки
         for (int i = 0; i < 24; i++)
         {
             float fx = ((i * 97 + (int)(Time * 3) * 31) % 1000) / 1000f * sw;
             float fy = y + ((Time * 60 + i * 37) % 120) / 120f * cs * 1.5f;
-            Raylib.DrawRectangle((int)fx, (int)fy, 5, 5, new Color(70, 40, 30, 200));
+            Gx.DrawRectangle((int)fx, (int)fy, 5, 5, new Color(70, 40, 30, 200));
         }
     }
 
@@ -252,14 +299,14 @@ public partial class Game
             if (!W.OnBoard(c, r) || r > PR + 3) continue;
             float x = SX(c), y = SY(r);
             float pulse = 0.75f + 0.25f * MathF.Sin(Time * 4 + c);
-            Raylib.DrawRectangleRounded(new Rectangle(x - cs * 0.44f, y - cs * 0.44f, cs * 0.88f, cs * 0.88f), 0.18f, 6, new Color(200, 20, 20, (int)(45 * pulse)));
-            Raylib.DrawRectangleRoundedLines(new Rectangle(x - cs * 0.44f, y - cs * 0.44f, cs * 0.88f, cs * 0.88f), 0.18f, 6, new Color(230, 40, 40, (int)(150 * pulse)));
+            Gx.DrawRectangleRounded(new Rect(x - cs * 0.44f, y - cs * 0.44f, cs * 0.88f, cs * 0.88f), 0.18f, 6, new Color(200, 20, 20, (int)(45 * pulse)));
+            Gx.DrawRectangleRoundedLines(new Rect(x - cs * 0.44f, y - cs * 0.44f, cs * 0.88f, cs * 0.88f), 0.18f, 6, new Color(230, 40, 40, (int)(150 * pulse)));
         }
         if (W.Aiming(PC, PR).Any())
         {
             float p = 0.5f + 0.5f * MathF.Sin(Time * 8);
             float x = SX(PMo.X), y = SY(PMo.Y);
-            Raylib.DrawRectangleRoundedLines(new Rectangle(x - cs * 0.47f, y - cs * 0.47f, cs * 0.94f, cs * 0.94f), 0.2f, 6, new Color(255, 40, 40, (int)(120 + 130 * p)));
+            Gx.DrawRectangleRoundedLines(new Rect(x - cs * 0.47f, y - cs * 0.47f, cs * 0.94f, cs * 0.94f), 0.2f, 6, new Color(255, 40, 40, (int)(120 + 130 * p)));
         }
         if (!Busy())
         {
@@ -270,17 +317,17 @@ public partial class Game
                 bool danger = threats.Contains(World.Key(fc, fr));
                 var col = danger ? new Color(255, 70, 60, 120) : new Color(160, 255, 170, 90);
                 float x = SX(fc), y = SY(fr);
-                Raylib.DrawRectangleRoundedLines(new Rectangle(x - cs * 0.4f, y - cs * 0.4f, cs * 0.8f, cs * 0.8f), 0.3f, 6, col);
-                Text(Assets.UiBold, "W", x, y - cs * 0.16f, cs * 0.3f, A(col, 1.8f), 1, false);
+                Gx.DrawRectangleRoundedLines(new Rect(x - cs * 0.4f, y - cs * 0.4f, cs * 0.8f, cs * 0.8f), 0.3f, 6, col);
+                Text(Assets.UiBold, Input.Touch ? "↑" : "W", x, y - cs * 0.16f, cs * 0.3f, A(col, 1.8f), 1, false);
             }
             var tgt = AttackTarget();
             if (tgt != null)
             {
                 float x = SX(tgt.C), y = SY(tgt.R) + cs * 0.3f;
                 float p = 0.8f + 0.2f * MathF.Sin(Time * 6);
-                Raylib.DrawEllipseLines((int)x, (int)y, cs * 0.42f * p, cs * 0.16f * p, Gold);
-                Raylib.DrawEllipseLines((int)x, (int)y, cs * 0.40f * p, cs * 0.15f * p, Gold);
-                Text(Assets.UiBold, "Q", x, SY(tgt.R) - cs * 0.95f, cs * 0.3f, Gold, 1);
+                Gx.DrawEllipseLines((int)x, (int)y, cs * 0.42f * p, cs * 0.16f * p, Gold);
+                Gx.DrawEllipseLines((int)x, (int)y, cs * 0.40f * p, cs * 0.15f * p, Gold);
+                Text(Assets.UiBold, Input.Touch ? "АТАКА" : "Q", x, SY(tgt.R) - cs * 0.95f, cs * 0.3f, Gold, 1);
             }
         }
     }
@@ -291,21 +338,21 @@ public partial class Game
         float limit = SY(CamY + 3.5f);
         float grad = cs * 1.0f;
         float top = limit - grad * 0.75f;
-        Raylib.DrawRectangle(0, 0, (int)sw, (int)top, FogCol);
-        Raylib.DrawRectangleGradientV(0, (int)top, (int)sw, (int)grad, FogCol, A(FogCol, 0));
+        Gx.DrawRectangle(0, 0, (int)sw, (int)top, FogCol);
+        Gx.DrawRectangleGradientV(0, (int)top, (int)sw, (int)grad, FogCol, A(FogCol, 0));
         var f = Assets.T("fog");
         for (int i = 0; i < 2; i++)
         {
             float sp = i == 0 ? 14 : -9;
-            var src = new Rectangle(Time * sp + CamX * cs * 0.4f, -CamY * cs * 0.4f + i * 70, sw * (i == 0 ? 0.6f : 0.9f), (top + grad) * (i == 0 ? 0.6f : 0.9f));
-            Raylib.DrawTexturePro(f, src, new Rectangle(0, 0, sw, top + grad * 0.7f), Vector2.Zero, 0, new Color(170, 176, 188, i == 0 ? 150 : 110));
+            var src = new Rect(Time * sp + CamX * cs * 0.4f, -CamY * cs * 0.4f + i * 70, sw * (i == 0 ? 0.6f : 0.9f), (top + grad) * (i == 0 ? 0.6f : 0.9f));
+            Gx.DrawTexturePro(f, src, new Rect(0, 0, sw, top + grad * 0.7f), Vector2.Zero, 0, new Color(170, 176, 188, i == 0 ? 150 : 110));
         }
         // клубы тумана, наползающие на последний видимый ряд
         for (int i = 0; i < 9; i++)
         {
             float x = ((i * 0.137f + Time * 0.006f * (1 + i % 3)) % 1.2f - 0.1f) * sw;
             float y = top + grad * 0.25f + MathF.Sin(Time * 0.5f + i) * cs * 0.1f;
-            Raylib.DrawTexturePro(f, new Rectangle(i * 37, 0, 128, 64), new Rectangle(x, y, cs * 3.2f, cs * 0.9f), new Vector2(cs * 1.6f, cs * 0.45f), 0, new Color(150, 156, 170, 120));
+            Gx.DrawTexturePro(f, new Rect(i * 37, 0, 128, 64), new Rect(x, y, cs * 3.2f, cs * 0.9f), new Vector2(cs * 1.6f, cs * 0.45f), 0, new Color(150, 156, 170, 120));
         }
     }
 
@@ -353,8 +400,8 @@ public partial class Game
         {
             // фигура целится: красный восклицательный знак над ней
             float bx = SX(x), by = SY(y) - cs * 1.05f - MathF.Abs(MathF.Sin(Time * 5)) * cs * 0.08f;
-            Raylib.DrawCircleV(new Vector2(bx, by), cs * 0.17f, new Color(170, 20, 20, (int)(230 * alpha)));
-            Raylib.DrawCircleLinesV(new Vector2(bx, by), cs * 0.17f, new Color(255, 210, 160, (int)(230 * alpha)));
+            Gx.DrawCircleV(new Vector2(bx, by), cs * 0.17f, new Color(170, 20, 20, (int)(230 * alpha)));
+            Gx.DrawCircleLinesV(new Vector2(bx, by), cs * 0.17f, new Color(255, 210, 160, (int)(230 * alpha)));
             Text(Assets.UiBold, "!", bx, by - cs * 0.15f, cs * 0.3f, new Color(255, 240, 220, (int)(255 * alpha)), 1, false);
         }
     }
@@ -439,13 +486,13 @@ public partial class Game
         // корпус: точка опоры (64,165) в текстуре 128×192
         float bw = 128 * s, bh = 192 * s * squash;
         float by = gy - (swim ? 2 * s : 13 * s) - bob - lifted;
-        Raylib.DrawTexturePro(body, new Rectangle(0, 0, body.Width, body.Height), new Rectangle(gx, by, bw * (2 - squash), bh),
+        Gx.DrawTexturePro(body, new Rect(0, 0, body.Width, body.Height), new Rect(gx, by, bw * (2 - squash), bh),
             new Vector2(bw * (2 - squash) * 0.5f, bh * (165f / 192f)), tilt + rot, white);
         if (swim)
         {
             // круги на воде
             float r = (Time * 0.8f) % 1;
-            Raylib.DrawEllipseLines((int)gx, (int)(gy - 4 * s), cs * (0.3f + r * 0.25f), cs * (0.1f + r * 0.08f), new Color(220, 240, 255, (int)(160 * (1 - r) * alpha)));
+            Gx.DrawEllipseLines((int)gx, (int)(gy - 4 * s), cs * (0.3f + r * 0.25f), cs * (0.1f + r * 0.08f), new Color(220, 240, 255, (int)(160 * (1 - r) * alpha)));
         }
     }
 }
