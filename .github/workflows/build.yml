@@ -43,6 +43,9 @@ jobs:
   android:
     name: ChOss.apk (Android)
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/ChOss.Android   # здесь global.json выбирает .NET 10
     steps:
       - name: Получить код
         uses: actions/checkout@v4
@@ -53,29 +56,31 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Установить .NET 8
+      - name: Установить .NET 10
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
 
       - name: Установить инструменты .NET для Android
-        run: dotnet workload install android
+        run: |
+          dotnet --version
+          dotnet workload install android
 
       - name: Докачать нужные части Android SDK
         run: >
-          dotnet build src/ChOss.Android/ChOss.Android.csproj -t:InstallAndroidDependencies -f net8.0-android
+          dotnet build ChOss.Android.csproj -t:InstallAndroidDependencies -f net10.0-android
           -p:AndroidSdkDirectory="$ANDROID_SDK_ROOT" -p:JavaSdkDirectory="$JAVA_HOME" -p:AcceptAndroidSDKLicenses=True
 
       - name: Собрать APK
         run: >
-          dotnet publish src/ChOss.Android/ChOss.Android.csproj -c Release -f net8.0-android -o publish-android
+          dotnet publish ChOss.Android.csproj -c Release -f net10.0-android -o publish-android
           -p:AndroidSdkDirectory="$ANDROID_SDK_ROOT" -p:JavaSdkDirectory="$JAVA_HOME"
 
       - name: Найти подписанный APK
         run: |
           ls -la publish-android
-          cp "$(ls publish-android/*-Signed.apk | head -n 1)" ChOss-0.1.apk
-          ls -la ChOss-0.1.apk
+          cp "$(ls publish-android/*-Signed.apk | head -n 1)" ../../ChOss-0.1.apk
+          ls -la ../../ChOss-0.1.apk
 
       - name: Выложить APK
         uses: actions/upload-artifact@v4

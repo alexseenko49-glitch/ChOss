@@ -69,7 +69,7 @@
 
 ## Сборка из исходников
 
-Нужен .NET 8 SDK. Общий код игры лежит в `src/Shared`, проект для Windows — в `src/ChOss.Desktop`, для Android — в `src/ChOss.Android`.
+Нужен .NET 8 SDK (для Android — .NET 10 SDK). Общий код игры лежит в `src/Shared`, проект для Windows — в `src/ChOss.Desktop`, для Android — в `src/ChOss.Android`.
 
 Windows:
 
@@ -80,7 +80,7 @@ dotnet publish src/ChOss.Desktop/ChOss.Desktop.csproj -c Release -r win-x64 --se
 Android (нужны `dotnet workload install android`, Android SDK и Java 17):
 
 ```
-dotnet publish src/ChOss.Android/ChOss.Android.csproj -c Release -f net8.0-android -o publish-android
+dotnet publish src/ChOss.Android/ChOss.Android.csproj -c Release -f net10.0-android -o publish-android
 ```
 
 GitHub Actions (`.github/workflows/build.yml`) на каждом push собирает сразу две вещи: `ChOss-0.1-windows` (архив с ChOss.exe) и `ChOss-0.1-android` (ChOss-0.1.apk). Если поставить тег вида `v0.1`, обе сборки прикрепятся к релизу.
