@@ -1,0 +1,47 @@
+name: Сборка ChOss для Windows
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ChOss.exe (Windows x64)
+    runs-on: windows-latest
+    steps:
+      - name: Получить код
+        uses: actions/checkout@v4
+
+      - name: Установить .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Собрать игру в один .exe
+        run: dotnet publish src/ChOss.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
+
+      - name: Проверить, что ChOss.exe на месте
+        shell: pwsh
+        run: |
+          if (!(Test-Path publish/ChOss.exe)) { throw "ChOss.exe не найден" }
+          Copy-Item README.md publish/README.md
+          Compress-Archive -Path publish/ChOss.exe, publish/README.md -DestinationPath ChOss-0.1-windows.zip
+          Get-Item publish/ChOss.exe, ChOss-0.1-windows.zip | Format-Table Name, Length
+
+      - name: Выложить сборку как артефакт
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChOss-0.1-windows
+          path: ChOss-0.1-windows.zip
+
+      - name: Создать релиз (только для тегов v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ChOss-0.1-windows.zip
